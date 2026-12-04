@@ -1,0 +1,14 @@
+# Yuanbao fork assembly block.
+# This exact text is appended verbatim to the end of
+# runtime/bridge/dsh-go-bridge/cordis.patch.yml. No upstream line is edited.
+# Local-bundle development: point the four `name` values at the package paths
+# under packages/yuanbao-fork/plugins/. Once published to npm, keep the names.
+- insert:
+    - id: dshgo-fork-apps
+      name: dshgo-fork-apps
+    - id: dshgo-fork-style
+      name: dshgo-fork-style
+    - id: dshgo-fork-studio3d
+      name: dshgo-fork-studio3d
+    - id: dshgo-fork-cloud
+      name: dshgo-fork-cloud

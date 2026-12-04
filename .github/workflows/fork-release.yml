@@ -1,0 +1,178 @@
+# Yuanbao fork release build.
+#
+# Mirrors the upstream CI (ubuntu-24.04 + Flutter 3.47.7 + runtime.yml's
+# build-runtime.sh) but needs NO repository secrets and NO self-hosted runner:
+# the signing key is generated inside the job, the licensed companion pack is
+# omitted (--no-companion, an official build-apk.sh option), and the resulting
+# arm64 APK is published straight to this repository's Releases page.
+name: Yuanbao Fork Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (left blank -> v1.6.1-fork-<run number>)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yuanbao-fork-release
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  FLUTTER_VERSION: 3.47.7
+
+jobs:
+  apk:
+    name: Build arm64 APK and publish to Releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      # Same two commands the upstream `android` CI job runs before any Gradle
+      # work. gen-l10n output is regenerated so a fresh checkout compiles.
+      - name: Flutter dependencies and l10n
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          python3 tool/l10n_merge.py --no-gen
+          flutter gen-l10n
+
+      - name: Android local.properties
+        working-directory: app
+        run: |
+          set -euo pipefail
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      # docs/release.md: build.gradle.kts reads app/android/key.properties and
+      # falls back to the debug key when absent. Generate a real release key so
+      # the APK installs and verifies with a non-debug certificate.
+      - name: Materialize a job-local signing key
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/yuanbao-release.jks"
+          umask 077
+          keytool -genkeypair -v \
+            -keystore "$store" -storepass yuanbao-fork -keypass yuanbao-fork \
+            -alias yuanbao -keyalg RSA -keysize 2048 -validity 10950 \
+            -dname "CN=Yuanbao Fork, OU=DSH Go, O=Community, C=CN" >/dev/null 2>&1
+          cat > app/android/key.properties <<EOF
+          storeFile=$store
+          storePassword=yuanbao-fork
+          keyAlias=yuanbao
+          keyPassword=yuanbao-fork
+          EOF
+          umask 022
+          echo "Signing key materialized at $store"
+
+      # runtime/build-runtime.sh downloads Ubuntu Base + Node + DSH and patches
+      # the engine; release builds refuse to start without its output.
+      - name: Restore runtime download cache
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Save runtime download cache
+        if: always() && steps.runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: runtime/.cache
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
+      - name: Check the runtime bundle
+        run: python3 -I tooling/check_runtime_bundle.py arm64
+
+      # --no-companion: the licensed whale-girl pack is not in the open repo.
+      # --no-star: no star prompt for a fork build. Both are official flags.
+      - name: Build the signed arm64 APK
+        run: bash tooling/build-apk.sh --no-companion --no-star
+
+      - name: Rename, hash and verify
+        id: assets
+        run: |
+          set -euo pipefail
+          out=app/build/app/outputs/flutter-apk
+          apk="$out/dsh-go-yuanbao-arm64.apk"
+          mv "$out/app-arm64-release.apk" "$apk"
+          sha256sum "$apk" | tee "$out/SHA256SUMS"
+          ls -lh "$apk"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$apksigner" ]; then
+            "$apksigner" verify --verbose --print-certs "$apk" | head -24 || true
+          fi
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-yuanbao-arm64
+          path: |
+            app/build/app/outputs/flutter-apk/dsh-go-yuanbao-arm64.apk
+            app/build/app/outputs/flutter-apk/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      # The download link the person actually wants: no unzip, no login.
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-v1.6.1-fork-${GITHUB_RUN_NUMBER}}"
+          out=app/build/app/outputs/flutter-apk
+          notes=$(cat <<'EOF'
+          **DSH Go — Yuanbao fork, arm64-v8a (Android 8+).**
+
+          Built by `.github/workflows/fork-release.yml` on a GitHub-hosted runner:
+          official Flutter UI untouched, four native plugins appended, provider
+          brand marks in the channel rows. Signed with a job-local release key.
+
+          - UI, launcher icon, startup / search / loading animations: upstream, unchanged.
+          - Provider brand marks (option B) are the ONLY visible difference.
+          - Built with `--no-companion` (the licensed companion pack is not in the open repo) and `--no-star`.
+          - Engine runtime built by `runtime/build-runtime.sh arm64-v8a`.
+          - Not verified on a physical device.
+
+          `SHA256SUMS` is attached next to the APK.
+          EOF
+          )
+          gh release create "$tag" \
+            "$out/dsh-go-yuanbao-arm64.apk" \
+            "$out/SHA256SUMS" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "DSH Go Yuanbao fork · $tag" \
+            --notes "$notes"
+          echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/yuanbao-release.jks" app/android/key.properties

@@ -157,6 +157,8 @@ flutter:
           weight: 700
 
   assets:
+    # Yuanbao fork (B): official provider brand marks, one added line only.
+    - assets/brand/providers/
     - assets/licenses/streaming-asr-model-APACHE-2.0.txt
     # Full upstream WebRTC Android release notices, shown by LicenseRegistry.
     - assets/licenses/webrtc-150.7871.04.md

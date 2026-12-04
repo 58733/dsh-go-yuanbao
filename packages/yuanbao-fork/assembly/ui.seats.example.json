@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "plugins": {
+    "seats": {
+      "composer.actions": {
+        "dshgo-fork-apps": "hidden",
+        "dshgo-fork-style": "hidden",
+        "dshgo-fork-studio3d": "hidden",
+        "dshgo-fork-cloud": "hidden"
+      },
+      "shell.overlay": {
+        "dshgo-fork-apps": "hidden",
+        "dshgo-fork-style": "hidden",
+        "dshgo-fork-studio3d": "hidden",
+        "dshgo-fork-cloud": "hidden"
+      }
+    }
+  }
+}

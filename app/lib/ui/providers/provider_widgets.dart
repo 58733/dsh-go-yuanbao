@@ -52,6 +52,11 @@ String modelSummary(BuildContext context, ProviderModelSpec model, {ModelDefault
 /// Round monogram tile: the first letter of a name on a neutral disc. The
 /// one leading graphic of every channel row (32) and detail page (56): no
 /// brand colours, no logos.
+///
+/// Yuanbao fork (B): when the channel is a known provider, the same neutral
+/// disc carries its official brand mark instead of the initial. Geometry,
+/// disc colour, sizing, semantics and every unknown / hand-named channel are
+/// byte-for-byte the upstream behaviour. This is the ONLY visible change.
 class Monogram extends StatelessWidget {
   const Monogram(this.name, {super.key, this.size = 32, this.letter});
 
@@ -60,6 +65,49 @@ class Monogram extends StatelessWidget {
 
   /// Overrides the first letter (「G」 for ChatGPT).
   final String? letter;
+
+  /// Display-name fragment -> bundled brand asset slug. Longest match wins;
+  /// fragments of two characters or fewer must match the whole name, so a
+  /// channel called "Xyz Gateway" never picks up the "x" mark.
+  static const Map<String, String> _brandMarks = {
+    'siliconflow': 'siliconflow', 'alibabacloud': 'alibabacloud',
+    'googlegemini': 'googlegemini', 'paddlepaddle': 'paddlepaddle',
+    'huggingface': 'huggingface', 'volcengine': 'volcengine',
+    'digitalocean': 'digitalocean', 'openrouter': 'openrouter',
+    'perplexity': 'perplexity', 'mistralai': 'mistralai',
+    'bytedance': 'bytedance', 'togetherai': 'togetherai',
+    'fireworks': 'fireworks', 'cloudflare': 'cloudflare',
+    'anthropic': 'anthropic', 'stepfun': 'stepfun',
+    'baichuan': 'baichuan', 'moonshot': 'moonshot',
+    'cohere': 'cohere', 'baidu': 'baidu', 'minimax': 'minimax',
+    'deepseek': 'deepseek', 'openai': 'openai', 'ollama': 'ollama',
+    'groq': 'groq', 'zhipu': 'zhipu', 'nvidia': 'nvidia',
+    'amazon': 'amazon', 'azure': 'azure', 'apple': 'apple',
+    'meta': 'meta', 'yi': 'yi', 'glm': 'zhipu', 'gpt': 'openai',
+    'chatgpt': 'openai', 'claude': 'anthropic', 'gemini': 'googlegemini',
+    'google': 'google', 'vertex': 'google', 'mistral': 'mistralai',
+    'llama': 'meta', 'qwen': 'qwen', 'tongyi': 'qwen',
+    'doubao': 'volcengine', 'wenxin': 'baidu', 'grok': 'xai',
+    'xai': 'xai', 'kimi': 'moonshot', 'bedrock': 'bedrock',
+    'aws': 'amazon', 'microsoft': 'microsoft',
+    'tencent': 'tencent', 'github': 'github', 'gitlab': 'gitlab',
+    'docker': 'docker', 'linux': 'linux', 'python': 'python',
+    'android': 'android', 'replicate': 'replicate',
+    'scaleway': 'scaleway', 'vercel': 'vercel',
+    'langchain': 'langchain', 'zhihu': 'zhihu',
+    'tencentqq': 'tencentqq', 'custom': 'custom',
+  };
+
+  static String? _brandAsset(String raw) {
+    final key = raw.toLowerCase().replaceAll(RegExp(r'[\s_\-./()（）]'), '');
+    if (key.isEmpty) return null;
+    final entries = _brandMarks.entries.toList()
+      ..sort((a, b) => b.key.length.compareTo(a.key.length));
+    for (final e in entries) {
+      if (e.key.length <= 2 ? key == e.key : key.contains(e.key)) return e.value;
+    }
+    return null;
+  }
 
   static String letterOf(String name) {
     final trimmed = name.trim();
@@ -70,30 +118,47 @@ class Monogram extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    return ExcludeSemantics(
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: dark ? Colors.white.withValues(alpha: 0.1) : theme.colorScheme.onSurface.withValues(alpha: 0.07),
-          shape: const CircleBorder(),
-        ),
-        child: SizedBox.square(
-          dimension: size,
-          child: Center(
-            child: Text(
-              letter ?? letterOf(name),
-              textScaler: TextScaler.noScaling,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: size * 0.44,
-                height: 1,
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onSurfaceVariant,
+    final disc = dark ? Colors.white.withValues(alpha: 0.1) : theme.colorScheme.onSurface.withValues(alpha: 0.07);
+    final brand = letter == null ? _brandAsset(name) : null;
+    if (brand != null) {
+      // Same neutral disc, same diameter, same semantics: only its content is
+      // the provider's own mark. Light/dark PNG pairs keep contrast on both.
+      return ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: ShapeDecoration(color: disc, shape: const CircleBorder()),
+          child: SizedBox.square(
+            dimension: size,
+            child: Padding(
+              padding: EdgeInsets.all(size * 0.21),
+              child: Image.asset(
+                'assets/brand/providers/$brand${dark ? '_dark' : ''}.png',
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                errorBuilder: (_, _, _) => _initial(theme),
               ),
             ),
           ),
         ),
+      );
+    }
+    return ExcludeSemantics(
+      child: DecoratedBox(
+        decoration: ShapeDecoration(color: disc, shape: const CircleBorder()),
+        child: SizedBox.square(dimension: size, child: Center(child: _initial(theme))),
       ),
     );
   }
+
+  Widget _initial(ThemeData theme) => Text(
+    letter ?? letterOf(name),
+    textScaler: TextScaler.noScaling,
+    style: theme.textTheme.titleMedium?.copyWith(
+      fontSize: size * 0.44,
+      height: 1,
+      fontWeight: FontWeight.w600,
+      color: theme.colorScheme.onSurfaceVariant,
+    ),
+  );
 }
 
 /// Status dot at the end of a list row, sized like the rows' other glyphs'

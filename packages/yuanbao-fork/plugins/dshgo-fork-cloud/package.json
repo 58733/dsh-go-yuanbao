@@ -1,0 +1,32 @@
+{
+  "name": "dshgo-fork-cloud",
+  "version": "0.1.0",
+  "description": "Read-only summary of the App's hosted links, session backup and workshop state. Storage comes from Worker env bindings, never from hand-typed endpoints or buckets.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "README.md", "LICENSE"],
+  "scripts": { "check": "node ../../../sdk/plugin-kit/bin/check.mjs . --load" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "云端", "en": "Cloud" },
+    "icon": "cloud",
+    "contributes": {
+      "panels": [
+        {
+          "id": "cloud",
+          "title": { "zh": "云端", "en": "Cloud" },
+          "icon": "cloud",
+          "placement": ["features"]
+        }
+      ]
+    }
+  },
+  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
+}

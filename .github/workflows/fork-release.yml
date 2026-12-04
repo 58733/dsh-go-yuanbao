@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: yuanbao-fork-release
@@ -57,14 +58,20 @@ jobs:
           python3 tool/l10n_merge.py --no-gen
           flutter gen-l10n
 
-      - name: Android local.properties
+      - name: Android SDK, exact NDK and local.properties
         working-directory: app
         run: |
           set -euo pipefail
-          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$sdkmanager" ]; then
+            yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+            # runtime/tawcroot/build.py pins NDK 28.2.13676358. A fresh hosted
+            # runner does not carry it, and build-apk.sh dies in release mode
+            # when libtawcroot.so cannot be built (see source.json).
+            "$sdkmanager" --install "ndk;28.2.13676358" >/dev/null
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           fi
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
 
       # docs/release.md: build.gradle.kts reads app/android/key.properties and
       # falls back to the debug key when absent. Generate a real release key so
@@ -74,16 +81,12 @@ jobs:
           set -euo pipefail
           store="$RUNNER_TEMP/yuanbao-release.jks"
           umask 077
-          keytool -genkeypair -v \
+          keytool -genkeypair -v -storetype JKS \
             -keystore "$store" -storepass yuanbao-fork -keypass yuanbao-fork \
             -alias yuanbao -keyalg RSA -keysize 2048 -validity 10950 \
             -dname "CN=Yuanbao Fork, OU=DSH Go, O=Community, C=CN" >/dev/null 2>&1
-          cat > app/android/key.properties <<EOF
-          storeFile=$store
-          storePassword=yuanbao-fork
-          keyAlias=yuanbao
-          keyPassword=yuanbao-fork
-          EOF
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$store" yuanbao-fork yuanbao yuanbao-fork > app/android/key.properties
           umask 022
           echo "Signing key materialized at $store"
 
@@ -113,7 +116,9 @@ jobs:
       # --no-companion: the licensed whale-girl pack is not in the open repo.
       # --no-star: no star prompt for a fork build. Both are official flags.
       - name: Build the signed arm64 APK
-        run: bash tooling/build-apk.sh --no-companion --no-star
+        run: |
+          set -o pipefail
+          bash tooling/build-apk.sh --no-companion --no-star 2>&1 | tee "$RUNNER_TEMP/build-apk.log"
 
       - name: Rename, hash and verify
         id: assets
@@ -172,6 +177,21 @@ jobs:
             --notes "$notes"
           echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+
+      # The sandbox cannot reach GitHub's blob log store, so on failure the
+      # tail of the build log is posted where it can be read through the API.
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/build-apk.log"
+          [ -f "$log" ] || exit 0
+          tail -c 14000 "$log" > "$RUNNER_TEMP/build-apk-tail.txt"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "CI auto-log: run $GITHUB_RUN_NUMBER" \
+            --body-file "$RUNNER_TEMP/build-apk-tail.txt" || true
 
       - name: Remove the signing key
         if: always()

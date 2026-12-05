@@ -20,6 +20,7 @@ import * as studio3d from './studio3d.js';
 import * as cloud from './cloud-memory.js';
 import * as style from './style-apply.js';
 import * as cont from './continuous-output.js';
+import { createAiTool } from './ai-tool.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HTML = f => readFileSync(join(HERE, 'web', f), 'utf8');
@@ -79,6 +80,13 @@ export function createForkNative(ctx, { send } = {}) {
     spaces.set(s.id, s);
     return s;
   }
+
+  // AI 端工具：实体化挂在引擎里，不进插件页、不依赖发布/下载。
+  const ai = createAiTool({
+    ctx,
+    invoke: (p, q) => table.get(PREFIX + p)?.get?.(q),
+    spaces, markDirty,
+  });
 
   const routes = [
     { path: '/theme.css', css: 'theme.css' }, // 5 个页面共用，保证 UI 完全统一
@@ -232,6 +240,14 @@ export function createForkNative(ctx, { send } = {}) {
     { path: '/continuous-output/api/toggle', get: q => { enabled = q.get('on') !== '0'; return { ok: true, enabled }; } },
     { path: '/continuous-output/api/plan', get: () => cont.planNext({ finishReason: 'length', text: '' }, history.at(-1)) },
     { path: '/continuous-output/api/history', get: () => cont.record(history, {}) },
+    // ---- AI 端工具 / 实时同步 / 纯净模式 ----
+    { path: '/ai/tools', get: () => ai.schema() },
+    { path: '/ai/status', get: () => ai.status() },
+    { path: '/ai/call', get: q => ai.call(q.get('name'), q.get('args')) },
+    { path: '/space3d/api/stream', stream: (req, res, q) => ai.stream(req, res, q) },
+    { path: '/space3d/api/pure', get: q => ai.pureSet(q.get('id') || q.get('session') || '__default__', q.get('on') !== '0') },
+    { path: '/space3d/api/pure/state', get: q => ai.pureGet(q.get('id') || q.get('session') || '__default__') },
+    { path: '/space3d/api/preview', get: q => ai.preview({ id: q.get('id') }) },
   ];
 
   const table = new Map(routes.map(r => [PREFIX + r.path, r]));
@@ -247,6 +263,7 @@ export function createForkNative(ctx, { send } = {}) {
     '/space3d/api/materials/apply', '/space3d/api/community/request',
     '/space3d/api/modules/save', '/space3d/api/modules/clear', '/space3d/api/modules/combine',
     '/space3d/api/modules/workflow', '/space3d/api/checkpoint/resume',
+    '/ai/call', '/space3d/api/pure',
   ]);
   let flushTimer = null, lastActiveId = null;
   function flushCheckpoints(reason = 'auto') {
@@ -270,9 +287,10 @@ export function createForkNative(ctx, { send } = {}) {
     const r = table.get(path);
     if (!r) return false;
     try {
+      const q = url.searchParams;
+      if (r.stream) { r.stream(req, res, q); return true; }
       if (r.css) { css(res, r.css); return true; }
       if (r.page) { page(res, r.page); return true; }
-      const q = url.searchParams;
       const body = r.get(q);
       json(res, 200, body);
       if (WRITABLE.has(r.path)) {
@@ -336,6 +354,22 @@ export function createForkNative(ctx, { send } = {}) {
           '做完提醒：可到「全部功能 → 3D 空间 · 历史作品」看历史作品，并把作品转发到新对话继续生成视频或搭建。',
           '全程不要生成中间文件、不要压缩打包、不要把画面转发到外部；动漫向优先，实拍素材不要主动引入。',
           '「3D 工作台」是另一件事：只在已有图片 / 视频产物上编辑，不要在从零搭建时混用。',
+          '【最重要的改动】你手里现在有 18 个实体工具（space3d.open / step / hint / tool.apply / material /',
+          'dynamics / upload / module.save / combine / checkpoint.resume / pure / preview / works 等）。',
+          '完整清单和参数在 $DSH_HOME/skills/yuanbao-space3d/SKILL.md 与 tools.json，动手前先读一遍；',
+          '优先用原生工具；没有就用文件队列：往 $DSH_HOME/skills/yuanbao-space3d/queue/ 写一条',
+          '{"tool":"space3d.step","args":{"id":"…","layer":"hair","query":"…"}} 这样的 JSON，',
+          '250ms 内会执行并把结果写回 queue/done/，同时实时推给用户正在看的 3D 空间页面。',
+          '也可以用同源 GET /dsh-go/fork/ai/call?name=…&args=…；返回 403 就改用文件队列，不要猜 token。',
+          '严禁把成品写成 json 代码块交差：那只是参数包，不是画面，用户看不到模型。',
+          '严禁说「实时预览在 App 端、我这边无法验证」就停手：工具会直接改 App 里的画面。',
+          '每调一次工具只在对话里回一行中文「第 N 步：xxx 已改，画面已同步」，不重贴参数、不另起总结。',
+          '用户说「纯净模式」时调 space3d.pure on:true：工具面板全隐，只留画布与实时步骤，',
+          '你照样在后台一步步做，用户能实时看；说「退出纯净」再关掉。',
+          '用户说「切手动」时调 space3d.mode manual 并停止自动推进；说「继续当前进度」时调',
+          'space3d.checkpoint.resume 从最新快照接着做，不重来、不重写。',
+          '对话里给出链接 dshgo://open/fork-space3d，文字写「进入 3D 空间」；',
+          '即使卡片没渲染，用户也能从「全部功能 → 3D → 3D 空间」进去，不要因为没卡片就什么都不做。',
           '当用户要整体换风格时：把生成的 theme 方案（palette / surfaces / typography / shapes / components）',
           '写到 $DSH_HOME/dsh-go/theme-pack.json，然后告诉用户去「全部功能 → 风格统一」点一下统一套用；',
           '不要让用户自己填指示词，也不要另做一套界面。',
@@ -375,11 +409,17 @@ export function createForkNative(ctx, { send } = {}) {
     }
   });
 
+  // 启动：能注册原生工具就注册，否则如实降级为文件队列 / 同源 HTTP；
+  // 教学写进 $DSH_HOME/skills/，引擎里的 AI 直接可读，不依赖插件页。
+  ai.register(ctx);
+  ai.installSkill();
+
   return {
     handle,
     dispose() {
       if (!disposed) flushCheckpoints('dispose'); // 引擎退出前把最后进度写盘
       disposed = true;
+      try { ai.dispose(); } catch { /* 退出阶段不阻断 */ }
       try { offSession?.(); } catch { /* 宿主没返回取消器时忽略 */ }
       spaces.clear(); studios.clear();
     },

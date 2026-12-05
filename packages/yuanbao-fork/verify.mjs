@@ -62,6 +62,7 @@ const ALLOWED = new Set([
   'app/lib/update/update_config.dart',              // 更新源 -> 二创仓库
   'app/pubspec.yaml',                               // +assets/space3d/
   'runtime/bridge/dsh-go-bridge/lib/index.js',      // +3 行挂 fork-native
+  'runtime/bridge/dsh-go-bridge/cordis.patch.yml',  // 末尾装配块（插件管理恢复可用）
 ]);
 const modifiedOfficial = [];
 for (const p of CANDIDATES) {
@@ -73,29 +74,19 @@ for (const p of CANDIDATES) {
 const extra = modifiedOfficial.filter(p => !ALLOWED.has(p));
 check(extra.length === 0, `改动仅落在 ${ALLOWED.size} 个白名单官方文件`,
   extra.length ? '越界: ' + extra.join(', ') : `${modifiedOfficial.length} 个: ${modifiedOfficial.join(', ')}`);
-// cordis.patch.yml 必须恢复官方原文（无 fork insert）。
-// 不把它加进 ALLOWED：ALLOWED 是「允许被改」的名单，加进去等于允许再次
-// 追加装配块，反而让质量门失效。这里改成与 git HEAD 逐字比对，更严。
+// 用户要求：插件系统恢复可用（回到 fork-6/7 装配状态），功能仍由 fork-native 实体化。
+// cordis 末尾 4 条 insert 必须与 fork-plugins/ 四个包一一对应：
+// 只删目录不截断会报「插件加载不到」，只截断不删目录则出现两套入口。
 const patch = read(join(BRIDGE, 'cordis.patch.yml'));
-check(!patch.includes('dshgo-fork') && !patch.includes('Yuanbao fork') &&
-      !patch.includes('fork-plugins'), '插件装配已撤销，插件页恢复官方原样');
-let patchSameHead = false;
-try {
-  patchSameHead = git('show', 'HEAD:runtime/bridge/dsh-go-bridge/cordis.patch.yml') === patch;
-} catch { /* 非 git 工作树时退化为上面的内容检查 */ }
-check(patchSameHead, 'cordis.patch.yml 与官方 HEAD 逐字一致（不是只删了关键词）');
-check(!existsSync(join(BRIDGE, 'fork-plugins')), 'fork-plugins/ 已删除（不再走插件包）');
-// 运行树里任何地方都不许再引用那四个作废包名（cloud-memory.js 里
-// startsWith('dshgo-fork-') 是「过滤掉它们」的防御逻辑，允许保留）。
-const assemblyLeft = [];
-for (const p of walk(join(BRIDGE), '.yml')) {
-  const s = read(p);
-  if (s.includes('fork-plugins/') || /-\s*id:\s*dshgo-fork-/.test(s)) {
-    assemblyLeft.push(relative(ROOT, p));
-  }
-}
-check(assemblyLeft.length === 0, '运行树无旧插件装配残留',
-  assemblyLeft.length ? assemblyLeft.join(', ') : 'cordis / patches 全干净');
+const INSERT_IDS = ['dshgo-fork-apps', 'dshgo-fork-style', 'dshgo-fork-studio3d', 'dshgo-fork-cloud'];
+check(INSERT_IDS.every(id => patch.includes(`- id: ${id}`)) &&
+      patch.includes('/opt/dsh-go/dsh-go-bridge/fork-plugins/'),
+      'cordis 4 条 insert 已恢复（插件管理可用）');
+const headCordis = git('show', 'HEAD:runtime/bridge/dsh-go-bridge/cordis.patch.yml');
+check(patch.startsWith(headCordis.replace(/\s+$/, '')), '官方原文未被改写，装配块只在末尾追加');
+const forkPlugins = join(BRIDGE, 'fork-plugins');
+check(existsSync(forkPlugins) && INSERT_IDS.every(id => existsSync(join(forkPlugins, id, 'lib/index.js'))),
+      'fork-plugins/ 四个包已物化，cordis 不会指向不存在的路径');
 
 // riverpod 3.x：FutureProvider 回调拿到的是 Ref，与 WidgetRef 不同类型。
 // 任何「顶层辅助函数声明 (WidgetRef ref)」都会在 Provider 回调里编译失败，
@@ -730,4 +721,156 @@ check(read(join(FORK, 'web/theme.css')).includes('overflow-x:auto'),
   '顶栏工具架横向滚动，按钮再多也不破官方版式');
 
 console.log(`\n=== 结果：${pass} PASS / ${fail} FAIL ===`);
+
+console.log('=== 新增：AI 端工具 / 教学 / 实时同步 / 纯净模式 ===');
+const chkaiToolPath = join(FORK, 'ai-tool.js');
+check(existsSync(chkaiToolPath), 'ai-tool.js 存在（AI 端实体工具，不是插件）');
+if (existsSync(chkaiToolPath)) {
+  const at = read(chkaiToolPath);
+  check((at.match(/name: 'space3d\./g) || []).length >= 18, 'AI 端工具 >= 18 项');
+  check(at.includes('queueDir') && at.includes('setInterval(tick, 250)'), '文件队列通路 250ms 执行');
+  check(at.includes('text/event-stream') && at.includes('function broadcast'), 'SSE 实时广播');
+  check(at.includes('function register') && at.includes("registration = 'native'"), '原生注册为探测式，失败如实降级');
+  check(at.includes('function installSkill') && at.includes("'skills', 'yuanbao-space3d'"), '教学写入 $DSH_HOME/skills');
+}
+const chkskillSrc = join(FORK, 'skills/space3d/SKILL.md');
+check(existsSync(chkskillSrc), 'SKILL.md 教学源存在');
+if (existsSync(chkskillSrc)) {
+  const sk = read(chkskillSrc);
+  for (const k of ['严禁把成品写成', 'queue/', 'space3d.open', 'space3d.pure', 'space3d.step', '第 N 步']) {
+    check(sk.includes(k), `SKILL.md 含「${k}」`);
+  }
+}
+const chkforkIndex = read(join(FORK, 'index.js'));
+for (const k of ['createAiTool', '/ai/tools', '/ai/call', '/space3d/api/stream',
+                 'if (r.stream)', 'space3d/api/pure', 'ai.register(ctx)', 'ai.installSkill()',
+                 '严禁把成品写成 json 代码块', 'dshgo://open/fork-space3d']) {
+  check(chkforkIndex.includes(k), `index.js 接线含「${k}」`);
+}
+const chkspaceHtml = read(join(FORK, 'web/space3d.html'));
+for (const k of ['id="pureBtn"', 'EventSource', "addEventListener('ai-tool'", 'connectStream()', 'applyPure(']) {
+  check(chkspaceHtml.includes(k), `space3d.html 含「${k}」`);
+}
+check(read(join(FORK, 'web/theme.css')).includes('body.pure .left'), 'theme.css 纯净模式隐藏工具面板');
+let chkjsBad = [];
+for (const f of walk(FORK, '.js')) {
+  try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); }
+  catch (e) { chkjsBad.push(relative(ROOT, f) + ': ' + String(e?.stderr ?? e).slice(0, 120)); }
+}
+check(chkjsBad.length === 0, `fork-native JS 全部通过 node --check (${walk(FORK, '.js').length} 个)`,
+  chkjsBad.length ? chkjsBad.join(' | ') : '');
+let chkhtmlBad = [];
+for (const f of walk(join(FORK, 'web'), '.html')) {
+  const blocks = [...read(f).matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  blocks.forEach((b, i) => {
+    if (!b.trim()) return;
+    try { new Function(b); }
+    catch (e) { chkhtmlBad.push(`${relative(ROOT, f)}#${i}: ${String(e?.message ?? e).slice(0, 120)}`); }
+  });
+}
+check(chkhtmlBad.length === 0, '页面内联脚本语法体检通过', chkhtmlBad.length ? chkhtmlBad.join(' | ') : '');
+
+
+console.log('=== 新增：专业工作台 UI 重做（满屏 / 密集线框 / 缩放 / 返回 / 按需重绘）===');
+const uiCss = read(join(FORK, 'web/theme.css'));
+const uiHtml = read(join(FORK, 'web/space3d.html'));
+// 1. 满屏铺满、绝不露黑底
+check(uiCss.includes('height:100vh;height:100dvh') || uiHtml.includes('height:100vh;height:100dvh'),
+  '100dvh 满屏，避免移动端动态视口露黑条');
+check(uiCss.includes('safe-area-inset-top') && uiCss.includes('safe-area-inset-bottom'),
+  '安全区适配（刘海 / 底部手势条不留黑）');
+check(uiHtml.includes('cx.fillRect(0,0,W,H)') && uiHtml.includes("bg.addColorStop(0,'#26283a')"),
+  '视口渐变逐帧铺满画布，不留空洞');
+check(uiCss.includes('.left{grid-area:left;border-right:1px solid var(--line);background:rgba(25,26,32,.96)') &&
+      uiCss.includes('.right{grid-area:right;border-left:1px solid var(--line);background:rgba(25,26,32,.96)'),
+  '三栏面板不透明底色，抽屉滑出不露黑底');
+// 2. 电脑视角 + 加宽 + 窄屏适配
+check(uiCss.includes('grid-template-columns:276px minmax(0,1fr) 320px'),
+  '宽屏 276/320 加宽三栏，电脑级视角');
+check(uiCss.includes('@media screen and (max-width:900px)') && uiCss.includes('transform:translateX(-102%)'),
+  '窄屏三栏变抽屉，中间视口永远满宽');
+check(uiCss.includes('.dock button{width:40px;height:40px') && uiCss.includes('min-width:44px'),
+  '缩放 / 视图按钮 40~44px 触摸目标');
+// 3. 界面不杂：次要工具默认收起
+check(uiCss.includes('.top .aux{display:none}') && uiCss.includes('.top.more-open .aux'),
+  '次要工具收进「更多」，首屏不杂');
+check(uiHtml.includes("id=\"moreBtn\"") && uiHtml.includes("classList.toggle('more-open')"),
+  '「更多」按钮真实展开 / 收起');
+// 4. 密集专业线框，不是一根线
+check(uiHtml.includes('function buildMesh()') && uiHtml.includes('const tube=(rings,layer)=>') &&
+      uiHtml.includes('for(let k=0;k<8;k++){const v=k/7') && uiHtml.includes('for(const sg of [-1,1])'),
+  '参数化人形环网格：头 8×14 / 躯干 / 双臂 / 双腿');
+check(uiHtml.includes('for(const e of M.E)') && uiHtml.includes('groups.set(key'),
+  '全骨架密集布线按颜色批量合并描边');
+check(uiHtml.includes('const N=12,step=.34') && uiHtml.includes('rgba(169,182,255,.55)'),
+  '24×24 专业地面格子网 + 三色主轴');
+check(uiHtml.includes("id=\"hudStats\"") && uiHtml.includes("' · 边 '+M.E.length"),
+  '视口信息 readout：物体 / 顶点 / tris / 边数');
+// 5. 四路缩放（双指 / 滚轮 / 按钮 / 适应）真接线
+check(uiHtml.includes('function pinchStart()') && uiHtml.includes('function pinchMove()') &&
+      uiHtml.includes('PTR.size>=2&&pinch'), 'Pointer Events 双指捏合缩放');
+check(uiHtml.includes('cv.onwheel=e=>') && uiHtml.includes('function zoomBy(v)') &&
+      uiHtml.includes("id=\"zoomIn\"") && uiHtml.includes("id=\"zoomOut\"") && uiHtml.includes("id=\"zoomFit\""),
+  '滚轮 + 自绘 ＋/－/适应 三按钮全接线');
+check(uiHtml.includes('function zoomFit()') && uiHtml.includes("apply('u-view','zoom',100)"),
+  '适应视图回写引擎，缩放不产生两套状态');
+check(uiHtml.includes("id=\"viewbar\"") && uiHtml.includes("apply('u-view','camera',b.dataset.cam)"),
+  '正 / 侧 / 45° / 顶 四个视角预设真调引擎');
+// 6. 返回路径
+check(uiHtml.includes('id="backBtn"') && uiHtml.includes('function closeDrawers()') &&
+      uiHtml.includes('id="scrim"') && uiHtml.includes('function setCrumb('),
+  '返回按钮 / 面包屑 / 抽屉遮罩，深入任何一层都有回程');
+check(uiHtml.includes("closeDrawers();cur='skeleton';"), '返回整体视图真的重置选中层');
+// 7. 每个按钮都有反馈（事件委托），无「点了没反应」
+check(uiHtml.includes("document.addEventListener('click',e=>{") && uiHtml.includes('true)') &&
+      uiHtml.includes('function flash(msg)') && uiHtml.includes('id="statusbar"'),
+  '全按钮捕获阶段统一自绘状态反馈');
+// 静态核对：所有带 id 的 button 都在脚本里被显式绑定或由委托覆盖
+const uiIds = [...uiHtml.matchAll(/<button[^>]*\bid="([A-Za-z0-9_-]+)"/g)].map(m => m[1]);
+const uiScript = uiHtml.slice(uiHtml.indexOf('<script>\nconst $='));
+const unbound = uiIds.filter(id =>
+  !(uiScript.includes("#"+id) || uiScript.includes("'"+id+"'") || uiScript.includes('"'+id+'"')));
+check(unbound.length === 0, `${uiIds.length} 个带 id 按钮全部接线`, unbound.join(', '));
+// 8. 性能：按需重绘 + DPR 上限 + 预计算 + 30fps 节流 + HUD 缓存
+check(uiHtml.includes('let CA=1,SA=0,CT=1,ST=0') && uiHtml.includes('CA=Math.cos(CUR_A)'),
+  '投影正余弦每帧只算一次，不逐点重算');
+check(uiHtml.includes('Math.min(devicePixelRatio||1,2)'), 'DPR 上限 2，避免高分屏拖慢');
+check(uiHtml.includes('if(dirty&&now-lastDraw>=32){lastDraw=now;draw();}') &&
+      uiHtml.includes('const markDirty=()=>{dirty=true;}'),
+  'Render-on-Demand：静止不重绘，动态 30fps 上限');
+check(uiHtml.includes('HUD.stats!==info') && uiHtml.includes('HUD.z!==Math.round'),
+  'HUD 文本只在值变化时写 DOM，减少布局抖动');
+check(uiHtml.includes('function mesh(){return MESH||(MESH=buildMesh());}') && uiHtml.includes('\nmesh();\n'),
+  '人形网格只构建一次并预建，不每帧重算');
+// 9. 纯净模式保留 + 不引入原生控件 / 外链
+check(uiCss.includes('body.pure .left') && uiHtml.includes('id="pureBtn"'),
+  '纯净模式仍保留（工具全隐，只留画布与实时步骤）');
+check(!/<input[^>]*type\s*=\s*["'](file|number|range|date|color|checkbox|radio)/i.test(uiHtml) &&
+      !/<select|<dialog|\balert\s*\(|\bconfirm\s*\(|\bprompt\s*\(/i.test(uiHtml),
+  '重做后仍零原生控件 / 系统弹窗');
+check(!/(src|href)\s*=\s*["']https?:\/\//i.test(uiHtml), '重做后仍零 CDN / 外链');
+// 10. 所有 $("#id") 仍能在新 DOM 找到（回归）
+const uiDomIds = new Set([...uiHtml.matchAll(/\bid=["']([^"']+)["']/g)].map(m => m[1]));
+const uiDomBad = [...uiHtml.matchAll(/\$\(['"]#([A-Za-z0-9_-]+)['"]\)/g)]
+  .map(m => m[1]).filter(id => !uiDomIds.has(id));
+check(uiDomBad.length === 0, '重做后所有 $("#id") 都有对应 DOM 元素', uiDomBad.slice(0, 8).join(', '));
+
+
+console.log('=== 新增：UI 打磨期抓到的真 bug 回归门 ===');
+const polishHtml = read(join(FORK, 'web/space3d.html'));
+check(polishHtml.includes('function quads(list,color,clay)') &&
+      polishHtml.includes('for(const g of fg.values())quads(') &&
+      polishHtml.includes('quads(cq,accent,false)'),
+  '面 / 布料 / 头发批量填充，不再 446 次逐个 stroke（卡顿根因）');
+check(polishHtml.includes("d.module?.name??'未命名模块'"),
+  '保存模块返回体缺字段不再崩溃（运行期冒烟复现过）');
+check(polishHtml.includes('function syncZ(z)') && polishHtml.includes('syncZ(z);markDirty()'),
+  '双指 / 滚轮缩放防抖回写引擎，不与工具状态失步');
+check(polishHtml.includes('z-index:10;pointer-events:auto}') &&
+      polishHtml.includes("setCrumb('搭建层 / '+lb)"),
+  '抽屉打开时返回条仍可点；选中层面包屑同步');
+check(read(join(FORK, 'web/theme.css')).includes('z-index:10;pointer-events:auto}'),
+  '返回条层级写进共享主题真源');
+
+console.log(`\n=== 全量最终：${pass} PASS / ${fail} FAIL ===`);
 process.exit(fail ? 1 : 0);

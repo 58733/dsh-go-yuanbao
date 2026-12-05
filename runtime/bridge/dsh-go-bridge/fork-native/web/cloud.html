@@ -1,9 +1,12 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>云端</title><style data-fork-theme>
-/* Yuanbao fork 内置页面主题：与 DSH Go 官方 WebViewPage 深色底一致
-   (darkBackground #FF151517)，沿用官方的 16px 圆角、1px 线、玻璃卡片、
-   1.5 描边圆端线性图标语义。不使用任何 Material 阴影 / ripple / 原生控件。
+/* Yuanbao fork 内置页面主题 · 专业 3D 编辑器视觉
+   参照 Blender Layout 工作区（3D 视图 / 大纲 / 属性 / 时间轴）、
+   three.js editor（Toolbar + Sidebar 分族 + Viewport.Info）与
+   移动端 touch-first 编辑器（100dvh / safe-area / 44px 触摸目标 / 按需重绘）。
+   与 DSH Go 官方 WebViewPage 深色底一致 (#151517)，16px 圆角、1px 线、
+   玻璃卡片、线性图标语义。不使用任何 Material 阴影 / ripple / 原生控件。
    5 个页面共用这一份，保证 UI 完全统一。 */
 :root{
   color-scheme:dark;
@@ -16,21 +19,24 @@
   --fg-2:#c8cad6;
   --mut:#9a9dad;
   --mut-2:#6f7280;
-  --acc:#a9b6ff;           /* 官方主按钮的淡紫 */
+  --acc:#a9b6ff;
   --acc-ink:#151517;
   --ok:#8fd6b4;
   --warn:#e3bd7a;
   --err:#e79a9a;
+  --axis-x:#e79a9a;--axis-y:#8fd6b4;--axis-z:#a9b6ff;
   --r-lg:16px; --r-md:12px; --r-sm:9px;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+  --safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--fg)}
+html,body{margin:0;padding:0;width:100%;height:100%;background:var(--bg);color:var(--fg)}
 body{font:13px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-     overflow:hidden;overscroll-behavior:none}
+     overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
 button,input,textarea{font:inherit;color:inherit}
-button{-webkit-appearance:none;appearance:none;background:none;border:0;cursor:pointer}
-/* 自绘输入：不触发任何系统选择器 / 原生弹窗 */
+button{-webkit-appearance:none;appearance:none;background:none;border:0;cursor:pointer;
+       min-height:32px;min-width:32px;touch-action:manipulation}
 input[type=text],input[type=number],textarea{
   background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
   padding:8px 10px;outline:none;width:100%;font-size:12px}
@@ -47,7 +53,6 @@ input::placeholder,textarea::placeholder{color:var(--mut-2)}
 .btn.sm{padding:6px 10px;font-size:11px;border-radius:var(--r-sm)}
 .btn:disabled{opacity:.4;cursor:default}
 
-/* 玻璃卡片 */
 .card{background:rgba(30,31,39,.88);border:1px solid var(--line);
       border-radius:var(--r-lg);padding:12px;backdrop-filter:blur(18px);
       -webkit-backdrop-filter:blur(18px)}
@@ -68,142 +73,144 @@ pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
 .bar{height:5px;background:#121317;border-radius:5px;overflow:hidden;margin:8px 0}
 .bar>i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
 
-/* ---------- 专业 3D 编辑器骨架（three.js editor / Blender 信息架构）---------- */
-.editor{display:grid;height:100vh;height:100dvh;
+/* ---------- 专业 3D 编辑器骨架：满屏铺满，绝不露黑底 ---------- */
+.editor{position:relative;display:grid;width:100%;height:100vh;height:100dvh;
   grid-template-areas:"top top top" "left view right" "left timeline right";
-  grid-template-columns:196px minmax(0,1fr) 232px;
-  grid-template-rows:46px minmax(0,1fr) 132px}
-.top{grid-area:top;display:flex;align-items:center;gap:6px;padding:0 10px;
-     border-bottom:1px solid var(--line);background:rgba(21,21,23,.94);overflow-x:auto}
-.top .brand{font-size:12px;font-weight:700;letter-spacing:.02em;margin-right:6px;white-space:nowrap}
-.top .sep{width:1px;height:18px;background:var(--line);flex:none;margin:0 3px}
-.left{grid-area:left;border-right:1px solid var(--line);background:rgba(21,21,23,.7);
-      overflow-y:auto;padding:10px}
-.right{grid-area:right;border-left:1px solid var(--line);background:rgba(21,21,23,.7);
-       overflow-y:auto;padding:10px}
-.view{grid-area:view;position:relative;min-width:0;min-height:0;overflow:hidden}
-.timeline{grid-area:timeline;border-top:1px solid var(--line);background:rgba(21,21,23,.7);
-          display:flex;flex-direction:column;min-height:0;padding:8px 10px}
+  grid-template-columns:236px minmax(0,1fr) 268px;
+  grid-template-rows:52px minmax(0,1fr) 108px;
+  padding-top:var(--safe-t);padding-bottom:var(--safe-b);
+  padding-left:var(--safe-l);padding-right:var(--safe-r);
+  background:var(--bg)}
+.top{grid-area:top;display:flex;align-items:center;gap:5px;padding:0 10px;
+     border-bottom:1px solid var(--line);background:rgba(21,21,23,.96);
+     overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
+.top::-webkit-scrollbar{display:none}
+.top .brand{font-size:12px;font-weight:700;letter-spacing:.02em;margin-right:4px;white-space:nowrap}
+.top .sep{width:1px;height:18px;background:var(--line);flex:none;margin:0 2px}
+/* 次要工具默认收进「更多」，首屏不杂；点开后横向排开 */
+.top .aux{display:none}
+.top.more-open .aux{display:inline-flex;align-items:center;gap:5px}
+.left{grid-area:left;border-right:1px solid var(--line);background:rgba(25,26,32,.96);
+      overflow-y:auto;overflow-x:hidden;padding:10px;min-height:0}
+.right{grid-area:right;border-left:1px solid var(--line);background:rgba(25,26,32,.96);
+       overflow-y:auto;overflow-x:hidden;padding:10px;min-height:0}
+.view{grid-area:view;position:relative;min-width:0;min-height:0;overflow:hidden;
+      background:linear-gradient(180deg,#26283a 0%,#1c1e2b 46%,#15161e 100%)}
+.timeline{grid-area:timeline;border-top:1px solid var(--line);background:rgba(25,26,32,.96);
+          display:flex;flex-direction:column;min-height:0;padding:7px 10px}
 .view canvas{display:block;width:100%;height:100%;touch-action:none;
-             background:radial-gradient(ellipse at 50% 38%,#26283a 0%,#16171e 55%,#101116 100%)}
+             background:transparent}
 
-/* 视口 HUD：线性图标、无阴影，贴合官方浮层 */
-.hud{position:absolute;display:flex;gap:6px;align-items:center}
+/* 视口 HUD */
+.hud{position:absolute;display:flex;gap:6px;align-items:center;pointer-events:none}
 .hud.tl{top:10px;left:10px}.hud.tr{top:10px;right:10px}.hud.bl{bottom:10px;left:10px}
 .hud .pill{background:rgba(30,31,39,.86);border:1px solid var(--line);
   border-radius:var(--r-sm);padding:5px 9px;font-size:10.5px;color:var(--mut);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.gizmo{position:absolute;right:12px;bottom:12px;width:62px;height:62px;
-       border:1px solid var(--line);border-radius:50%;background:rgba(30,31,39,.7);
-       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.gizmo i{position:absolute;left:50%;top:50%;height:1px;width:22px;transform-origin:0 0;opacity:.85}
-.gizmo i.x{background:var(--err);transform:rotate(-18deg)}
-.gizmo i.y{background:var(--ok);transform:rotate(-90deg)}
-.gizmo i.z{background:var(--acc);transform:rotate(32deg)}
-.gizmo b{position:absolute;font-size:9px;font-weight:700;font-family:var(--mono)}
-.gizmo .gx{right:5px;top:24px;color:var(--err)}
-.gizmo .gy{left:27px;top:2px;color:var(--ok)}
-.gizmo .gz{left:4px;bottom:9px;color:var(--acc)}
-.hud.bl{bottom:10px;left:10px}
 .hud.bl .pill{font-family:var(--mono);font-size:9.5px}
+/* 视图辅助：三轴 gizmo（Blender / three.js ViewHelper） */
+.gizmo{position:absolute;right:12px;bottom:12px;width:66px;height:66px;
+       border:1px solid var(--line);border-radius:50%;background:rgba(30,31,39,.72);
+       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);pointer-events:none}
+.gizmo i{position:absolute;left:50%;top:50%;height:1.5px;width:24px;transform-origin:0 0;opacity:.95}
+.gizmo i.x{background:var(--axis-x);transform:rotate(-18deg)}
+.gizmo i.y{background:var(--axis-y);transform:rotate(-90deg)}
+.gizmo i.z{background:var(--axis-z);transform:rotate(32deg)}
+.gizmo b{position:absolute;font-size:9px;font-weight:700;font-family:var(--mono)}
+.gizmo .gx{right:5px;top:24px;color:var(--axis-x)}
+.gizmo .gy{left:28px;top:2px;color:var(--axis-y)}
+.gizmo .gz{left:4px;bottom:9px;color:var(--axis-z)}
 
-/* 层级树 */
+/* 缩放 / 视图停靠条：完全自绘，44px 触摸目标，双指也能缩放 */
+.dock{position:absolute;right:12px;top:50%;transform:translateY(-50%);
+      display:flex;flex-direction:column;gap:6px;z-index:5}
+.dock button{width:40px;height:40px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:rgba(30,31,39,.9);color:var(--fg-2);
+  font-size:15px;font-weight:700;backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);display:flex;align-items:center;justify-content:center}
+.dock button:active{border-color:var(--acc);color:var(--acc)}
+.dock .zlabel{font-size:9.5px;font-family:var(--mono);color:var(--mut);
+  text-align:center;letter-spacing:.02em}
+/* 视图预设：正 / 侧 / 45° / 顶 */
+.viewbar{position:absolute;left:10px;bottom:44px;display:flex;gap:4px;z-index:5}
+.viewbar button{min-width:44px;height:32px;padding:0 8px;border-radius:var(--r-sm);
+  border:1px solid var(--line);background:rgba(30,31,39,.88);color:var(--mut);font-size:10.5px}
+.viewbar button.on{border-color:var(--acc);color:var(--acc)}
+
+/* 层级树 / 属性 */
 .tree{display:flex;flex-direction:column;gap:2px}
-.tree .node{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:var(--r-sm);
+.tree .node{display:flex;align-items:center;gap:7px;padding:7px;border-radius:var(--r-sm);
             border:1px solid transparent;font-size:11.5px;color:var(--fg-2);text-align:left;width:100%}
 .tree .node:active{background:var(--card-2)}
 .tree .node.sel{background:var(--card-2);border-color:var(--acc);color:var(--fg)}
 .tree .node .idx{font-family:var(--mono);font-size:10px;color:var(--mut-2);width:16px}
 .tree .node .redo{font-size:9.5px;color:var(--warn)}
-
-/* 属性面板 */
 .prop{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:11px;color:var(--mut)}
-.prop>span:first-child{width:64px;flex:none}
-.prop input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
-  background:var(--line);outline:none;padding:0;border:0;flex:1}
-.prop input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
-  border-radius:50%;background:var(--acc);cursor:pointer}
-.swatches{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
-.swatches i{width:18px;height:18px;border-radius:6px;border:1px solid var(--line);display:block}
-.assets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
-.asset{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);
-       padding:7px;font-size:10px;color:var(--fg-2);text-align:left;line-height:1.35}
-.asset.on{border-color:var(--acc);color:var(--acc)}
-.asset .c{height:22px;border-radius:5px;margin-bottom:5px;border:1px solid var(--line-soft)}
-
-/* 时间轴 / 事件流 */
-.frames{display:flex;gap:3px;overflow-x:auto;padding:2px 0 6px;flex:none}
-.frames i{width:16px;height:16px;border-radius:4px;background:var(--line);flex:none}
-.frames i.on{background:var(--acc)}
-.feed{flex:1;overflow-y:auto;font-size:10.5px;line-height:1.6;min-height:0}
-.feed .e{display:flex;gap:7px;padding:2px 0;color:var(--mut)}
-.feed .e b{color:var(--fg-2);font-weight:500;flex:none;font-family:var(--mono);font-size:10px}
-.feed .e.k-hint b,.feed .e.k-hint{color:var(--acc)}
-.feed .e.k-retract{color:var(--warn)}
-.feed .e.k-save,.feed .e.k-motion{color:var(--ok)}
-
-/* 折叠悬浮板：半透明覆盖在视口上，可随时收起 */
-.float{position:absolute;z-index:8;right:12px;top:52px;width:min(270px,72vw);
-       background:rgba(30,31,39,.78);border:1px solid var(--line);
-       border-radius:var(--r-lg);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-       padding:10px;max-height:min(52vh,420px);display:flex;flex-direction:column}
-.float.hide{display:none}
-.float .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
-.float .head b{font-size:11px;font-weight:600}
-.float .feed{max-height:min(40vh,330px)}
-.float .compose{display:flex;gap:6px;margin-top:8px;flex:none}
-.float .compose input{flex:1}
-.capsule{position:absolute;z-index:9;right:12px;top:52px;
-  background:rgba(169,182,255,.16);border:1px solid var(--acc);color:var(--acc);
-  border-radius:999px;padding:7px 12px;font-size:11px;font-weight:600;
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-.capsule.hide{display:none}
-
-/* 抽屉按钮（窄屏） */
-.drawer-btn{display:none}
-
-/* 窄屏：视口为主，左右面板变半透明抽屉 */
-@media (max-width:760px){
-  .editor{grid-template-areas:"top" "view" "timeline";
-          grid-template-columns:minmax(0,1fr);grid-template-rows:46px minmax(0,1fr) 116px}
-  .drawer-btn{display:inline-flex}
-  .left,.right{position:absolute;z-index:12;top:46px;bottom:0;width:min(258px,80vw);
-               background:rgba(21,21,23,.96);backdrop-filter:blur(22px);
-               -webkit-backdrop-filter:blur(22px);transition:transform .22s ease}
-  .left{left:0;border-right:1px solid var(--line);transform:translateX(-102%)}
-  .right{right:0;border-left:1px solid var(--line);transform:translateX(102%)}
-  .left.open,.right.open{transform:translateX(0)}
-  .top .brand{margin-right:2px}
-}
-/* ---------- Properties 属性编辑器（全自绘，零原生滑块 / 选择器）---------- */
-.tool{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line-soft);min-height:28px}
-.tool:last-child{border-bottom:0}
-.tool .tl{width:96px;flex:none;font-size:10.5px;color:var(--mut);line-height:1.3}
-.segs{display:flex;flex-wrap:wrap;gap:3px;flex:1;min-width:0}
-.mini{background:var(--card-2);border:1px solid var(--line);border-radius:6px;
-      padding:3px 7px;font-size:10px;color:var(--mut);white-space:nowrap}
-.mini.on{background:rgba(169,182,255,.16);border-color:var(--acc);color:var(--acc)}
-.mini:active{opacity:.75}
-.slider{position:relative;flex:1;height:18px;border-radius:9px;background:#121317;
-        border:1px solid var(--line);overflow:hidden;touch-action:none;cursor:pointer}
-.slider>i{display:block;height:100%;background:rgba(169,182,255,.42);border-right:2px solid var(--acc)}
-.slider>b{position:absolute;right:6px;top:0;line-height:18px;font-size:9.5px;
-          color:var(--fg-2);font-weight:500;font-family:var(--mono)}
-.swatch{width:26px;height:20px;border-radius:6px;border:1px solid var(--line);flex:none}
-.vec{display:flex;gap:4px;flex:1}
-.num{flex:1;background:var(--card-2);border:1px solid var(--line);border-radius:6px;
-     padding:3px 2px;font-size:10px;color:var(--fg-2);font-family:var(--mono)}
-.tool input[type=text]{flex:1;padding:4px 7px;font-size:10.5px}
-.gcard{background:rgba(30,31,39,.88);border:1px solid var(--line);border-radius:var(--r-md);
-       margin-bottom:8px;overflow:hidden}
+.gcard{margin-bottom:8px;background:rgba(30,31,39,.9);border:1px solid var(--line);
+       border-radius:var(--r-md);overflow:hidden}
 .ghead{width:100%;display:flex;align-items:center;justify-content:space-between;
-       padding:8px 10px;font-size:11px;color:var(--fg-2);text-align:left}
+       padding:9px 10px;font-size:11px;color:var(--fg-2);text-align:left}
 .ghead:active{background:var(--card-2)}
 .ghead .gm{font-size:10px;color:var(--mut-2);font-family:var(--mono)}
 .gbody{padding:2px 10px 8px;border-top:1px solid var(--line-soft);max-height:min(46vh,420px);overflow-y:auto}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .channels{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
 .channels .tag{font-size:9.5px;padding:2px 7px}
+.mini{background:var(--card-2);border:1px solid var(--line);border-radius:999px;
+      padding:4px 9px;font-size:10.5px;color:var(--mut)}
+.mini.on{border-color:var(--acc);color:var(--acc)}
+.tool{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:10.5px}
+.tool .tl{flex:1;min-width:0;color:var(--fg-2)}
+.segs{display:flex;gap:3px;flex-wrap:wrap}
+.slider{position:relative;width:96px;height:22px;border:1px solid var(--line);
+  border-radius:6px;background:#121317;overflow:hidden;flex:none}
+.slider i{display:block;height:100%;background:rgba(169,182,255,.28)}
+.slider b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:9.5px;font-family:var(--mono);color:var(--fg)}
+.swatch{width:26px;height:22px;border-radius:6px;border:1px solid var(--line);flex:none}
+.vec{display:flex;gap:3px}
+.num{background:var(--card-2);border:1px solid var(--line);border-radius:6px;
+  padding:3px 6px;font-size:9.5px;font-family:var(--mono)}
+.frames{display:flex;gap:3px;align-items:center;height:22px;flex:none}
+.frames i{flex:1;height:8px;border-radius:3px;background:#282a35;border:1px solid var(--line-soft)}
+.frames i.on{background:var(--acc);border-color:var(--acc)}
+.feed{flex:1;min-height:0;overflow-y:auto;margin-top:6px;font-size:10.5px;color:var(--mut)}
+.feed .e{display:flex;gap:8px;padding:2px 0;border-bottom:1px solid var(--line-soft)}
+.feed .e b{font-family:var(--mono);font-size:9.5px;color:var(--mut-2);flex:none}
+.feed .e span{flex:1;min-width:0}
+
+/* 实时步骤浮层 */
+.float{position:absolute;left:12px;top:48px;width:min(300px,calc(100% - 24px));
+  background:rgba(30,31,39,.94);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:10px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:6}
+.float.hide,.capsule.hide{display:none}
+.float .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.float .head b{font-size:11px}
+.float .feed{max-height:132px}
+.compose{display:flex;gap:6px;margin-top:7px}
+.compose input{flex:1}
+.capsule{position:absolute;left:12px;top:48px;z-index:6;
+  background:rgba(30,31,39,.94);border:1px solid var(--line);border-radius:999px;
+  padding:7px 12px;font-size:10.5px;color:var(--acc)}
+
+/* 返回条 / 面包屑 / 状态反馈：自绘，不弹系统 Toast */
+.backbar{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;
+  gap:7px;padding:0 10px;background:rgba(21,21,23,.9);border-bottom:1px solid var(--line-soft);
+  z-index:10;pointer-events:auto}
+.backbar .back{min-width:44px;height:28px;border-radius:var(--r-sm);border:1px solid var(--line);
+  background:var(--card-2);color:var(--fg-2);font-size:11px;display:flex;align-items:center;
+  justify-content:center;gap:4px}
+.backbar .crumb{font-size:10.5px;color:var(--mut);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;flex:1}
+.backbar .crumb b{color:var(--fg-2);font-weight:600}
+.statusbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  max-width:calc(100% - 28px);padding:7px 13px;border-radius:999px;
+  background:rgba(34,36,46,.96);border:1px solid var(--acc);color:var(--fg);
+  font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  opacity:0;transition:opacity .18s;pointer-events:none;z-index:9}
+.statusbar.show{opacity:1}
+.scrim{position:absolute;inset:0;background:rgba(10,11,15,.5);z-index:8;display:none}
+.scrim.on{display:block}
 
 /* 简单页（云端 / 风格 / 连续输出 / 工作台）：官方列表卡片流 */
 .simple{height:100vh;height:100dvh;overflow-y:auto;padding:16px 16px 32px;
@@ -221,6 +228,42 @@ pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
 .simple .list .t span{display:block;color:var(--mut);font-size:10.5px;line-height:1.45}
 .simple .note{color:var(--mut-2);font-size:10.5px;margin-top:9px;line-height:1.55}
 
+/* 窄屏：三栏变抽屉，中间视口永远满宽、铺满，不挤不露黑 */
+@media screen and (max-width:900px){
+  .editor{grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"top" "view" "timeline"}
+  .left,.right{position:absolute;top:52px;bottom:0;width:min(292px,86vw);z-index:9;
+    transform:translateX(-102%);transition:transform .22s ease;
+    box-shadow:none;border:1px solid var(--line)}
+  .right{left:auto;right:0;transform:translateX(102%);border-left:1px solid var(--line)}
+  .left.open{transform:translateX(0)}
+  .right.open{transform:translateX(0)}
+  .timeline{grid-area:timeline;height:96px}
+  .dock{right:8px}.dock button{width:40px;height:40px}
+  .gizmo{width:56px;height:56px;right:8px;bottom:8px}
+}
+@media screen and (max-width:420px){
+  .top{padding:0 7px;gap:4px}
+  .top .brand{font-size:11px}
+  .btn.sm{padding:6px 8px;font-size:10.5px}
+  .viewbar{bottom:40px}
+  .float{top:42px}
+}
+/* 横屏 / 平板：更宽的电脑视角 */
+@media screen and (min-width:901px) and (max-width:1400px){
+  .editor{grid-template-columns:248px minmax(0,1fr) 284px}
+}
+@media screen and (min-width:1401px){
+  .editor{grid-template-columns:276px minmax(0,1fr) 320px;grid-template-rows:54px minmax(0,1fr) 124px}
+}
+
+/* 纯净模式：工具全部隐藏，只留画布与实时步骤；自绘控件，无任何原生 UI。 */
+body.pure .left,body.pure .right,body.pure .frames,body.pure .top .btn:not(#pureBtn){display:none!important}
+body.pure .top{background:transparent;border-color:transparent}
+body.pure .float{opacity:.88;backdrop-filter:blur(10px)}
+body.pure .hud{opacity:.9}
+body.pure #cv{width:100%}
+body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
 </style></head>
 <body><div class="simple"><h1 class="head">云端</h1><p class="sub">虚拟内存注入 · 调度编辑</p>
 

@@ -5,10 +5,10 @@
 # under packages/yuanbao-fork/plugins/. Once published to npm, keep the names.
 - insert:
     - id: dshgo-fork-apps
-      name: dshgo-fork-apps
+      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-apps/lib/index.js
     - id: dshgo-fork-style
-      name: dshgo-fork-style
+      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-style/lib/index.js
     - id: dshgo-fork-studio3d
-      name: dshgo-fork-studio3d
+      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-studio3d/lib/index.js
     - id: dshgo-fork-cloud
-      name: dshgo-fork-cloud
+      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-cloud/lib/index.js

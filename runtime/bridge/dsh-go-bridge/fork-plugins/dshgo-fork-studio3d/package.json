@@ -1,0 +1,32 @@
+{
+  "name": "dshgo-fork-studio3d",
+  "version": "0.1.0",
+  "description": "Materialises a self-contained WebGL workspace page (drag a figure, swap the backdrop, orbit 360 degrees) and hands it to the App's existing workspace WebView preview.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "web", "cordis.patch.yml", "README.md", "LICENSE"],
+  "scripts": { "check": "node ../../../sdk/plugin-kit/bin/check.mjs . --load" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "dshGo": {
+    "v": 1,
+    "title": { "zh": "3D 工作台", "en": "3D studio" },
+    "icon": "generate-image",
+    "contributes": {
+      "panels": [
+        {
+          "id": "studio",
+          "title": { "zh": "3D 工作台", "en": "3D studio" },
+          "icon": "generate-image",
+          "placement": ["features", "chat.panel"]
+        }
+      ]
+    }
+  },
+  "engines": { "node": ">=22.19", "dsh": ">=0.2.1-rc.2 <0.3.0-0" }
+}

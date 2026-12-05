@@ -2,6 +2,10 @@
 // 一键把作品转发到新对话继续生成视频 / 搭建。
 // 全部用官方 AppPage.list / ListPageCard / ListPageRow / AppIcons；
 // 零浮层、零原生对话框：转发提示词直接内联成页面里的一行，和官方一模一样。
+//
+// 认证统一走 space3dEndpointProvider（官方 localRuntimeProvider 的 Ref 版本），
+// 不再自己用 WidgetRef 拼 ?token=：riverpod 3.x 里 FutureProvider 回调拿到的是
+// Ref，与 WidgetRef 是不同类型，混用会在 compileFlutterBuildArm64Release 直接报错。
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,9 +14,9 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../common/list_page_row.dart';
-import '../../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
+import 'space3d_endpoint.dart' show Space3dEndpoint, space3dEndpointProvider;
 
 class Space3dWork {
   const Space3dWork(this.id, this.title, this.savedAt, this.layers, this.motion);
@@ -22,24 +26,14 @@ class Space3dWork {
   final String? motion;
 }
 
-/// 与官方 LocalWebScreen 一致：本机引擎的请求要带 ?token=<st.token>。
-({String base, String token}) _endpoint(WidgetRef ref) {
-  final st = ref.read(localRuntimeProvider).status;
-  final base = st.baseUrl?.replaceAll(RegExp(r'/+$'), '') ?? '';
-  final token = st.token ?? '';
-  return (base: base, token: token);
-}
-String _auth(WidgetRef ref) {
-  final e = _endpoint(ref);
-  return e.token.isEmpty ? '' : '?token=${Uri.encodeComponent(e.token)}';
-}
-
+// 与官方 LocalWebScreen 一致：本机引擎的请求带 ?token=<st.token>，
+// 由 Space3dEndpoint.page() 统一注入，页面里不再手写查询串。
 final space3dWorksProvider = FutureProvider<List<Space3dWork>>((ref) async {
-  final e = _endpoint(ref);
-  if (e.base.isEmpty || e.token.isEmpty) return const <Space3dWork>[];
+  final ep = ref.watch(space3dEndpointProvider);
+  if (ep == null) return const <Space3dWork>[];
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
   try {
-    final req = await client.getUrl(Uri.parse('${e.base}/dsh-go/fork/space3d/api/works${_auth(ref)}'));
+    final req = await client.getUrl(ep.page('space3d/api/works'));
     final res = await req.close();
     if (res.statusCode != 200) return const <Space3dWork>[];
     final body = await res.transform(utf8.decoder).join();
@@ -61,12 +55,10 @@ final space3dWorksProvider = FutureProvider<List<Space3dWork>>((ref) async {
   }
 });
 
-Future<String?> _forward(WidgetRef ref, String id) async {
-  final e = _endpoint(ref);
-  if (e.base.isEmpty || e.token.isEmpty) return null;
+Future<String?> _forward(Space3dEndpoint ep, String id) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
   try {
-    final req = await client.getUrl(Uri.parse('${e.base}/dsh-go/fork/space3d/api/forward?id=${Uri.encodeComponent(id)}&token=${Uri.encodeComponent(e.token)}'));
+    final req = await client.getUrl(ep.page('space3d/api/forward', query: {'id': id}));
     final res = await req.close();
     if (res.statusCode != 200) return null;
     final body = await res.transform(utf8.decoder).join();
@@ -92,6 +84,7 @@ class _Space3dWorksPageState extends ConsumerState<Space3dWorksPage> {
   @override
   Widget build(BuildContext context) {
     final works = ref.watch(space3dWorksProvider);
+    final ep = ref.read(space3dEndpointProvider);
     return AppPage.list(
       title: '3D 空间 · 历史作品',
       subtitle: const Text('做完随时回来看；转发到新对话接着生成视频或搭建'),
@@ -127,7 +120,7 @@ class _Space3dWorksPageState extends ConsumerState<Space3dWorksPage> {
                 title: w.title,
                 subtitle: '${w.layers} 层已完成${w.motion != null ? ' · ${w.motion}' : ''}',
                 onTap: () async {
-                  final text = await _forward(ref, w.id);
+                  final text = ep == null ? null : await _forward(ep, w.id);
                   if (!mounted) return;
                   if (text != null) {
                     await Clipboard.setData(ClipboardData(text: text));

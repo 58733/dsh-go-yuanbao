@@ -181,15 +181,3 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-
-# Yuanbao fork: appended verbatim from
-# packages/yuanbao-fork/assembly/cordis.insert.yml. Upstream lines untouched.
-- insert:
-    - id: dshgo-fork-apps
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-apps/lib/index.js
-    - id: dshgo-fork-style
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-style/lib/index.js
-    - id: dshgo-fork-studio3d
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-studio3d/lib/index.js
-    - id: dshgo-fork-cloud
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-cloud/lib/index.js

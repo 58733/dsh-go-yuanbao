@@ -73,10 +73,46 @@ for (const p of CANDIDATES) {
 const extra = modifiedOfficial.filter(p => !ALLOWED.has(p));
 check(extra.length === 0, `改动仅落在 ${ALLOWED.size} 个白名单官方文件`,
   extra.length ? '越界: ' + extra.join(', ') : `${modifiedOfficial.length} 个: ${modifiedOfficial.join(', ')}`);
-// cordis.patch.yml 必须恢复官方原文（无 fork insert）
+// cordis.patch.yml 必须恢复官方原文（无 fork insert）。
+// 不把它加进 ALLOWED：ALLOWED 是「允许被改」的名单，加进去等于允许再次
+// 追加装配块，反而让质量门失效。这里改成与 git HEAD 逐字比对，更严。
 const patch = read(join(BRIDGE, 'cordis.patch.yml'));
-check(!patch.includes('dshgo-fork') && !patch.includes('Yuanbao fork'), '插件装配已撤销，插件页恢复官方原样');
+check(!patch.includes('dshgo-fork') && !patch.includes('Yuanbao fork') &&
+      !patch.includes('fork-plugins'), '插件装配已撤销，插件页恢复官方原样');
+let patchSameHead = false;
+try {
+  patchSameHead = git('show', 'HEAD:runtime/bridge/dsh-go-bridge/cordis.patch.yml') === patch;
+} catch { /* 非 git 工作树时退化为上面的内容检查 */ }
+check(patchSameHead, 'cordis.patch.yml 与官方 HEAD 逐字一致（不是只删了关键词）');
 check(!existsSync(join(BRIDGE, 'fork-plugins')), 'fork-plugins/ 已删除（不再走插件包）');
+// 运行树里任何地方都不许再引用那四个作废包名（cloud-memory.js 里
+// startsWith('dshgo-fork-') 是「过滤掉它们」的防御逻辑，允许保留）。
+const assemblyLeft = [];
+for (const p of walk(join(BRIDGE), '.yml')) {
+  const s = read(p);
+  if (s.includes('fork-plugins/') || /-\s*id:\s*dshgo-fork-/.test(s)) {
+    assemblyLeft.push(relative(ROOT, p));
+  }
+}
+check(assemblyLeft.length === 0, '运行树无旧插件装配残留',
+  assemblyLeft.length ? assemblyLeft.join(', ') : 'cordis / patches 全干净');
+
+// riverpod 3.x：FutureProvider 回调拿到的是 Ref，与 WidgetRef 不同类型。
+// 任何「顶层辅助函数声明 (WidgetRef ref)」都会在 Provider 回调里编译失败，
+// 之前 run #7 就挂在 space3d_works_page.dart 这两处。静态门提前拦住。
+const widgetRefBad = [];
+for (const p of walk(DART, '.dart')) {
+  for (const [i, l] of read(p).split('\n').entries()) {
+    const code = l.split('//')[0]; // 注释里提到类型名不算混用
+    if (code.includes('WidgetRef') && !code.includes('Widget build(')) {
+      widgetRefBad.push(`${relative(ROOT, p)}:${i + 1}`);
+    }
+  }
+}
+check(widgetRefBad.length === 0, 'Dart 无 Ref/WidgetRef 混用（Provider 回调可编译）',
+  widgetRefBad.length ? widgetRefBad.join(', ') : 'WidgetRef 只出现在 build 签名');
+check(!read(join(DART, 'space3d_works_page.dart')).includes('_endpoint(ref)'),
+  '历史作品页走 space3dEndpointProvider，不再手拼 ?token=');
 
 console.log('=== 2. UI 统一：禁止任何安卓原生 / 系统控件 ===');
 const dartFiles = walk(DART, '.dart');
@@ -313,8 +349,13 @@ check(ep.includes('localRuntimeProvider') && ep.includes('Provider<Space3dEndpoi
 check(ep.includes("'token': token") && ep.includes('st.token'),
   '页面 URL 带官方运行时 token（与 LocalWebScreen 一致）');
 const works = read(join(DART, 'space3d_works_page.dart'));
-check((works.match(/token=\$\{Uri\.encodeComponent/g) || []).length >= 2,
-  'Dart 直连历史作品 / 转发接口同样带 token');
+// run #7 之后改成走 Space3dEndpoint.page()：token 由官方 provider 统一注入，
+// 不再在两个 URL 里手拼 ?token=，也顺手修掉 Ref/WidgetRef 编译错误。
+check(works.includes("ep.page('space3d/api/works')") &&
+      works.includes("ep.page('space3d/api/forward'") &&
+      works.includes('ref.watch(space3dEndpointProvider)') &&
+      ep.includes("if (token.isNotEmpty) 'token': token"),
+  'Dart 历史作品 / 转发接口经官方 endpoint provider 带 token');
 check(!read(join(DART, 'fork_update_page.dart')).includes('localRuntimeProvider'),
   '二创更新页只查公开 GitHub API，不碰本机凭据');
 // 8.9 catalog 索引随机抽样可展开

@@ -48,6 +48,71 @@ jobs:
           channel: stable
           cache: true
 
+      # GitHub-hosted runners share egress IPs; Maven Central answers 429 for
+      # kotlin-gradle-plugins-bom 2.2.20 / kotlin-stdlib 2.2.21. The upstream
+      # settings.gradle.kts already adds Aliyun mirrors but those had not
+      # synced these new Kotlin artifacts, so Gradle fell through to the
+      # rate-limited endpoints. Inject a synced mirror first, drop the two
+      # poisoned endpoints, and give Gradle longer HTTP retries. No repo file
+      # is modified: this lives only in the runner's ~/.gradle.
+      - name: Gradle mirrors and HTTP retries
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/00-yuanbao-mirrors.gradle" <<'GROOVY'
+          def MIRRORS = [
+            'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/',
+            'https://maven.aliyun.com/repository/public',
+            'https://maven.aliyun.com/repository/gradle-plugin',
+            'https://maven.aliyun.com/repository/google',
+            'https://maven.aliyun.com/repository/central',
+            'https://repo1.maven.org/maven2/',
+          ]
+          def BLOCK = ['repo.maven.apache.org', 'plugins.gradle.org']
+          def uOf = { r ->
+            try { return r.hasProperty('url') ? r.url.toString() : '' }
+            catch (ignored) { return '' }
+          }
+          def patch = { h ->
+            def snapshot = []
+            try { h.each { r -> snapshot << [repo: r, url: uOf(r)] } } catch (ignored) {}
+            snapshot.each { e ->
+              if (BLOCK.any { e.url.contains(it) }) {
+                try { h.remove(e.repo) } catch (ignored) {}
+              }
+            }
+            def have = []
+            try { h.each { r -> have << uOf(r) } } catch (ignored) {}
+            MIRRORS.each { u ->
+              if (!have.any { it && (it.startsWith(u) || u.startsWith(it)) }) {
+                try { h.maven { url = u }; have << u } catch (ignored) {}
+              }
+            }
+          }
+          beforeSettings { s -> patch(s.pluginManagement.repositories) }
+          settingsEvaluated { s ->
+            patch(s.pluginManagement.repositories)
+            try { patch(s.dependencyResolutionManagement.repositories) } catch (ignored) {}
+          }
+          allprojects { p ->
+            try { p.buildscript.repositories { patch(delegate) } } catch (ignored) {}
+            try { p.repositories { patch(delegate) } } catch (ignored) {}
+          }
+          GROOVY
+          cat >> "$HOME/.gradle/gradle.properties" <<'PROPS'
+          org.gradle.internal.http.connectionTimeout=120000
+          org.gradle.internal.http.socketTimeout=180000
+          org.gradle.internal.http.retry.max.attempts=8
+          org.gradle.internal.http.retry.max.interval=30000
+          PROPS
+          echo "Mirror preflight (the two artifacts that were 429):"
+          for u in \
+            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.2.20/kotlin-gradle-plugins-bom-2.2.20.pom" \
+            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/jetbrains/kotlin/kotlin-stdlib/2.2.21/kotlin-stdlib-2.2.21.pom"; do
+            curl -fsS -o /dev/null -w "  %{http_code}  $u\n" "$u" || echo "  MISS  $u"
+          done
+          echo "init script bytes: $(wc -c < "$HOME/.gradle/init.d/00-yuanbao-mirrors.gradle")"
+
       # Same two commands the upstream `android` CI job runs before any Gradle
       # work. gen-l10n output is regenerated so a fresh checkout compiles.
       - name: Flutter dependencies and l10n

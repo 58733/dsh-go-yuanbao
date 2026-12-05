@@ -37,6 +37,7 @@ import { createRecallCoordinator } from "./companion/recall.js";
 import { createRecallContexts } from "./companion/recall-context.js";
 import { createCompanionSignals } from "./companion/signals.js";
 import { NativeCore } from "./native/core.js";
+import { createForkNative } from "../fork-native/index.js";
 import { effectiveLimits } from "./native/limits.js";
 import { STREAM_PATH, createNativeRoutes } from "./native/routes.js";
 
@@ -284,6 +285,10 @@ export function apply(ctx, config) {
   // Native plugin protocol: the service exists whenever the bridge runs (no cost without plugins).
   const native = new NativeCore(ctx, effectiveLimits(options.native), VERSION);
   ctx.effect(() => () => native.dispose(), "dsh-go-bridge: native core");
+  // Yuanbao fork: 内置服务（不是 dshGo 插件，不进插件页）。复用下面官方的
+  // /dsh-go 前缀 handler 与 rejectionOf 守卫，不另开端口、不自建 server。
+  const forkNative = createForkNative(ctx, { send });
+  ctx.effect(() => () => forkNative.dispose(), "dsh-go-bridge: fork-native");
   ctx.provide("dshGo", native.service);
   let companionRecall;
   const phoneOwnership = mountCompanionPhoneOwnership(ctx);
@@ -432,6 +437,7 @@ export function apply(ctx, config) {
       if (rejection !== undefined) return send(res, rejection, rejection === 503 && (sessionDeletionUnavailable(req) || pluginConfigUnavailable(req)) || STATUS_CODES[rejection]);
       const url = new URL(req.url ?? "/", "http://dsh-go.invalid");
       const path = url.pathname;
+      if (forkNative.handle(req, res, path, url)) return;
       if (path === `${PREFIX}/v1/usage/collect`) {
         if (req.method !== "POST") return send(res, 405);
         if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) return send(res, 403);

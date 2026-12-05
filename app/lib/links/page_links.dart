@@ -30,7 +30,14 @@ const pageLinkHost = 'open';
 /// [FeatureItem.id]: each is a native page that needs no open conversation.
 /// Settings pages and rows answer through the settings index
 /// ([SettingsIndex.linkIds]).
-const catalogPageLinks = <String>{'schedules', 'cordis', 'agent-team', 'forum', 'community', 'ds-bot', 'workspaces'};
+const catalogPageLinks = <String>{
+  'schedules', 'cordis', 'agent-team', 'forum', 'community', 'ds-bot', 'workspaces',
+  // Yuanbao fork: AI 用 3D 空间时，回复里写 dshgo://open/fork-space3d，
+  // 点开即把当前 sessionId 带进空间，实时看它一步步搭建。官方其余链接不变。
+  // 官方 pageLinkId 拒绝带 query 的链接，所以「继续当前进度」用独立 id，
+  // 不放宽官方校验、不改官方链接行为。
+  'fork-space3d', 'fork-space3d-works', 'fork-space3d-resume',
+};
 
 /// 伙伴小屋: the home-screen widget opens it (android companion/CompanionWidget.kt).
 const companionPageLink = 'companion';

@@ -1,0 +1,956 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>3D 空间</title><style data-fork-theme>
+/* Yuanbao fork 内置页面主题：与 DSH Go 官方 WebViewPage 深色底一致
+   (darkBackground #FF151517)，沿用官方的 16px 圆角、1px 线、玻璃卡片、
+   1.5 描边圆端线性图标语义。不使用任何 Material 阴影 / ripple / 原生控件。
+   5 个页面共用这一份，保证 UI 完全统一。 */
+:root{
+  color-scheme:dark;
+  --bg:#151517;            /* 官方 WebViewPage darkBackground */
+  --card:#1e1f27;
+  --card-2:#22242e;
+  --line:#2c2e39;
+  --line-soft:#252732;
+  --fg:#eef0f6;
+  --fg-2:#c8cad6;
+  --mut:#9a9dad;
+  --mut-2:#6f7280;
+  --acc:#a9b6ff;           /* 官方主按钮的淡紫 */
+  --acc-ink:#151517;
+  --ok:#8fd6b4;
+  --warn:#e3bd7a;
+  --err:#e79a9a;
+  --r-lg:16px; --r-md:12px; --r-sm:9px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--fg)}
+body{font:13px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     overflow:hidden;overscroll-behavior:none}
+button,input,textarea{font:inherit;color:inherit}
+button{-webkit-appearance:none;appearance:none;background:none;border:0;cursor:pointer}
+/* 自绘输入：不触发任何系统选择器 / 原生弹窗 */
+input[type=text],input[type=number],textarea{
+  background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:8px 10px;outline:none;width:100%;font-size:12px}
+input:focus,textarea:focus{border-color:var(--acc)}
+input::placeholder,textarea::placeholder{color:var(--mut-2)}
+
+/* 官方风格的按钮：纯色胶囊，无阴影、无波纹 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+     background:var(--acc);color:var(--acc-ink);border-radius:var(--r-md);
+     padding:8px 13px;font-weight:600;font-size:12px;white-space:nowrap}
+.btn:active{opacity:.82}
+.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn.ghost.on{background:var(--card-2);border-color:var(--acc);color:var(--acc)}
+.btn.sm{padding:6px 10px;font-size:11px;border-radius:var(--r-sm)}
+.btn:disabled{opacity:.4;cursor:default}
+
+/* 玻璃卡片 */
+.card{background:rgba(30,31,39,.88);border:1px solid var(--line);
+      border-radius:var(--r-lg);padding:12px;backdrop-filter:blur(18px);
+      -webkit-backdrop-filter:blur(18px)}
+.card.tight{padding:9px}
+.card h2{font-size:10.5px;color:var(--mut);font-weight:600;margin:0 0 9px;
+         letter-spacing:.08em;text-transform:uppercase}
+.tag{display:inline-flex;align-items:center;gap:5px;background:var(--card-2);
+     border:1px solid var(--line);border-radius:999px;padding:3px 9px;
+     font-size:10.5px;color:var(--mut);margin:3px 4px 3px 0;white-space:nowrap}
+.tag.on{color:var(--acc);border-color:var(--acc)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--mut-2);flex:none}
+.dot.ok{background:var(--ok)}.dot.now{background:var(--acc)}
+.muted{color:var(--mut)}.mono{font-family:var(--mono);font-size:11px}
+pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
+    padding:9px;font-size:10.5px;color:var(--mut);white-space:pre-wrap;
+    word-break:break-all;margin:0;max-height:180px;overflow:auto;font-family:var(--mono)}
+.row{display:flex;gap:8px;align-items:center;margin:7px 0}.row>*{flex:1;min-width:0}
+.bar{height:5px;background:#121317;border-radius:5px;overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+
+/* ---------- 专业 3D 编辑器骨架（three.js editor / Blender 信息架构）---------- */
+.editor{display:grid;height:100vh;height:100dvh;
+  grid-template-areas:"top top top" "left view right" "left timeline right";
+  grid-template-columns:196px minmax(0,1fr) 232px;
+  grid-template-rows:46px minmax(0,1fr) 132px}
+.top{grid-area:top;display:flex;align-items:center;gap:6px;padding:0 10px;
+     border-bottom:1px solid var(--line);background:rgba(21,21,23,.94);overflow-x:auto}
+.top .brand{font-size:12px;font-weight:700;letter-spacing:.02em;margin-right:6px;white-space:nowrap}
+.top .sep{width:1px;height:18px;background:var(--line);flex:none;margin:0 3px}
+.left{grid-area:left;border-right:1px solid var(--line);background:rgba(21,21,23,.7);
+      overflow-y:auto;padding:10px}
+.right{grid-area:right;border-left:1px solid var(--line);background:rgba(21,21,23,.7);
+       overflow-y:auto;padding:10px}
+.view{grid-area:view;position:relative;min-width:0;min-height:0;overflow:hidden}
+.timeline{grid-area:timeline;border-top:1px solid var(--line);background:rgba(21,21,23,.7);
+          display:flex;flex-direction:column;min-height:0;padding:8px 10px}
+.view canvas{display:block;width:100%;height:100%;touch-action:none;
+             background:radial-gradient(ellipse at 50% 38%,#26283a 0%,#16171e 55%,#101116 100%)}
+
+/* 视口 HUD：线性图标、无阴影，贴合官方浮层 */
+.hud{position:absolute;display:flex;gap:6px;align-items:center}
+.hud.tl{top:10px;left:10px}.hud.tr{top:10px;right:10px}.hud.bl{bottom:10px;left:10px}
+.hud .pill{background:rgba(30,31,39,.86);border:1px solid var(--line);
+  border-radius:var(--r-sm);padding:5px 9px;font-size:10.5px;color:var(--mut);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.gizmo{position:absolute;right:12px;bottom:12px;width:62px;height:62px;
+       border:1px solid var(--line);border-radius:50%;background:rgba(30,31,39,.7);
+       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.gizmo i{position:absolute;left:50%;top:50%;height:1px;width:22px;transform-origin:0 0;opacity:.85}
+.gizmo i.x{background:var(--err);transform:rotate(-18deg)}
+.gizmo i.y{background:var(--ok);transform:rotate(-90deg)}
+.gizmo i.z{background:var(--acc);transform:rotate(32deg)}
+.gizmo b{position:absolute;font-size:9px;font-weight:700;font-family:var(--mono)}
+.gizmo .gx{right:5px;top:24px;color:var(--err)}
+.gizmo .gy{left:27px;top:2px;color:var(--ok)}
+.gizmo .gz{left:4px;bottom:9px;color:var(--acc)}
+.hud.bl{bottom:10px;left:10px}
+.hud.bl .pill{font-family:var(--mono);font-size:9.5px}
+
+/* 层级树 */
+.tree{display:flex;flex-direction:column;gap:2px}
+.tree .node{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:var(--r-sm);
+            border:1px solid transparent;font-size:11.5px;color:var(--fg-2);text-align:left;width:100%}
+.tree .node:active{background:var(--card-2)}
+.tree .node.sel{background:var(--card-2);border-color:var(--acc);color:var(--fg)}
+.tree .node .idx{font-family:var(--mono);font-size:10px;color:var(--mut-2);width:16px}
+.tree .node .redo{font-size:9.5px;color:var(--warn)}
+
+/* 属性面板 */
+.prop{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:11px;color:var(--mut)}
+.prop>span:first-child{width:64px;flex:none}
+.prop input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
+  background:var(--line);outline:none;padding:0;border:0;flex:1}
+.prop input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
+  border-radius:50%;background:var(--acc);cursor:pointer}
+.swatches{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.swatches i{width:18px;height:18px;border-radius:6px;border:1px solid var(--line);display:block}
+.assets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.asset{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);
+       padding:7px;font-size:10px;color:var(--fg-2);text-align:left;line-height:1.35}
+.asset.on{border-color:var(--acc);color:var(--acc)}
+.asset .c{height:22px;border-radius:5px;margin-bottom:5px;border:1px solid var(--line-soft)}
+
+/* 时间轴 / 事件流 */
+.frames{display:flex;gap:3px;overflow-x:auto;padding:2px 0 6px;flex:none}
+.frames i{width:16px;height:16px;border-radius:4px;background:var(--line);flex:none}
+.frames i.on{background:var(--acc)}
+.feed{flex:1;overflow-y:auto;font-size:10.5px;line-height:1.6;min-height:0}
+.feed .e{display:flex;gap:7px;padding:2px 0;color:var(--mut)}
+.feed .e b{color:var(--fg-2);font-weight:500;flex:none;font-family:var(--mono);font-size:10px}
+.feed .e.k-hint b,.feed .e.k-hint{color:var(--acc)}
+.feed .e.k-retract{color:var(--warn)}
+.feed .e.k-save,.feed .e.k-motion{color:var(--ok)}
+
+/* 折叠悬浮板：半透明覆盖在视口上，可随时收起 */
+.float{position:absolute;z-index:8;right:12px;top:52px;width:min(270px,72vw);
+       background:rgba(30,31,39,.78);border:1px solid var(--line);
+       border-radius:var(--r-lg);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+       padding:10px;max-height:min(52vh,420px);display:flex;flex-direction:column}
+.float.hide{display:none}
+.float .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+.float .head b{font-size:11px;font-weight:600}
+.float .feed{max-height:min(40vh,330px)}
+.float .compose{display:flex;gap:6px;margin-top:8px;flex:none}
+.float .compose input{flex:1}
+.capsule{position:absolute;z-index:9;right:12px;top:52px;
+  background:rgba(169,182,255,.16);border:1px solid var(--acc);color:var(--acc);
+  border-radius:999px;padding:7px 12px;font-size:11px;font-weight:600;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.capsule.hide{display:none}
+
+/* 抽屉按钮（窄屏） */
+.drawer-btn{display:none}
+
+/* 窄屏：视口为主，左右面板变半透明抽屉 */
+@media (max-width:760px){
+  .editor{grid-template-areas:"top" "view" "timeline";
+          grid-template-columns:minmax(0,1fr);grid-template-rows:46px minmax(0,1fr) 116px}
+  .drawer-btn{display:inline-flex}
+  .left,.right{position:absolute;z-index:12;top:46px;bottom:0;width:min(258px,80vw);
+               background:rgba(21,21,23,.96);backdrop-filter:blur(22px);
+               -webkit-backdrop-filter:blur(22px);transition:transform .22s ease}
+  .left{left:0;border-right:1px solid var(--line);transform:translateX(-102%)}
+  .right{right:0;border-left:1px solid var(--line);transform:translateX(102%)}
+  .left.open,.right.open{transform:translateX(0)}
+  .top .brand{margin-right:2px}
+}
+/* ---------- Properties 属性编辑器（全自绘，零原生滑块 / 选择器）---------- */
+.tool{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line-soft);min-height:28px}
+.tool:last-child{border-bottom:0}
+.tool .tl{width:96px;flex:none;font-size:10.5px;color:var(--mut);line-height:1.3}
+.segs{display:flex;flex-wrap:wrap;gap:3px;flex:1;min-width:0}
+.mini{background:var(--card-2);border:1px solid var(--line);border-radius:6px;
+      padding:3px 7px;font-size:10px;color:var(--mut);white-space:nowrap}
+.mini.on{background:rgba(169,182,255,.16);border-color:var(--acc);color:var(--acc)}
+.mini:active{opacity:.75}
+.slider{position:relative;flex:1;height:18px;border-radius:9px;background:#121317;
+        border:1px solid var(--line);overflow:hidden;touch-action:none;cursor:pointer}
+.slider>i{display:block;height:100%;background:rgba(169,182,255,.42);border-right:2px solid var(--acc)}
+.slider>b{position:absolute;right:6px;top:0;line-height:18px;font-size:9.5px;
+          color:var(--fg-2);font-weight:500;font-family:var(--mono)}
+.swatch{width:26px;height:20px;border-radius:6px;border:1px solid var(--line);flex:none}
+.vec{display:flex;gap:4px;flex:1}
+.num{flex:1;background:var(--card-2);border:1px solid var(--line);border-radius:6px;
+     padding:3px 2px;font-size:10px;color:var(--fg-2);font-family:var(--mono)}
+.tool input[type=text]{flex:1;padding:4px 7px;font-size:10.5px}
+.gcard{background:rgba(30,31,39,.88);border:1px solid var(--line);border-radius:var(--r-md);
+       margin-bottom:8px;overflow:hidden}
+.ghead{width:100%;display:flex;align-items:center;justify-content:space-between;
+       padding:8px 10px;font-size:11px;color:var(--fg-2);text-align:left}
+.ghead:active{background:var(--card-2)}
+.ghead .gm{font-size:10px;color:var(--mut-2);font-family:var(--mono)}
+.gbody{padding:2px 10px 8px;border-top:1px solid var(--line-soft);max-height:min(46vh,420px);overflow-y:auto}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.channels{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.channels .tag{font-size:9.5px;padding:2px 7px}
+
+/* 简单页（云端 / 风格 / 连续输出 / 工作台）：官方列表卡片流 */
+.simple{height:100vh;height:100dvh;overflow-y:auto;padding:16px 16px 32px;
+        background:var(--bg);-webkit-overflow-scrolling:touch}
+.simple .head{margin:0 0 4px;font-size:20px;font-weight:700}
+.simple .sub{color:var(--mut);font-size:11.5px;margin:0 0 16px}
+.simple .card{margin:0 0 12px;background:rgba(30,31,39,.9)}
+.simple .list{display:flex;align-items:center;gap:10px;padding:9px 0;
+              border-bottom:1px solid var(--line-soft)}
+.simple .list:last-child{border-bottom:0}
+.simple .list .ico{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;flex:none;color:var(--acc)}
+.simple .list .t{flex:1;min-width:0}
+.simple .list .t b{display:block;font-size:12px;font-weight:600}
+.simple .list .t span{display:block;color:var(--mut);font-size:10.5px;line-height:1.45}
+.simple .note{color:var(--mut-2);font-size:10.5px;margin-top:9px;line-height:1.55}
+
+</style></head>
+<body>
+<div class="editor">
+  <!-- 顶栏：工具架（参照 three.js editor / Blender 的顶栏语义） -->
+  <div class="top">
+    <span class="brand">3D 空间</span>
+    <button class="btn ghost sm drawer-btn" id="dLeft">层级</button>
+    <button class="btn ghost sm drawer-btn" id="dRight">属性</button>
+    <span class="sep"></span>
+    <button class="btn ghost sm" data-tool="select">选择</button>
+    <button class="btn ghost sm on" data-tool="move">移动</button>
+    <button class="btn ghost sm" data-tool="rotate">旋转</button>
+    <button class="btn ghost sm" data-tool="scale">缩放</button>
+    <button class="btn ghost sm" id="space">世界</button>
+    <span class="sep"></span>
+    <button class="btn ghost sm" data-shade="clay">白模</button>
+    <button class="btn ghost sm" data-shade="wire">格子网</button>
+    <button class="btn ghost sm on" data-shade="material">材质</button>
+    <button class="btn ghost sm" data-shade="line">线框上色</button>
+    <span class="sep"></span>
+    <button class="btn ghost sm on" id="tier">用户工具</button>
+    <button class="btn ghost sm" id="undo">撤销</button>
+    <button class="btn ghost sm" id="redo">重做</button>
+    <button class="btn ghost sm" id="snap">快照</button>
+    <button class="btn ghost sm on" id="dynToggle">动态 开</button>
+    <button class="btn ghost sm on" id="mode">自动 · AI 搭建</button>
+    <span class="sep"></span>
+    <button class="btn ghost sm on" id="wf">分块做</button>
+    <button class="btn ghost sm" id="modSave">保存模块</button>
+    <button class="btn ghost sm" id="modClear">清空做下一个</button>
+    <button class="btn ghost sm" id="modCombine">智能结合</button>
+    <button class="btn ghost sm" id="resumeBtn">继续当前进度</button>
+    <span class="sep"></span>
+    <button class="btn ghost sm" id="collapse">折叠步骤</button>
+    <button class="btn ghost sm" id="save">保存作品</button>
+    <button class="btn sm" id="motionBtn">做成视频</button>
+  </div>
+
+  <!-- 左：Outliner + 人体材质球 + 素材 -->
+  <div class="left" id="left">
+    <div class="card tight" style="margin-bottom:10px">
+      <h2>当前会话</h2>
+      <span class="tag" id="sid">加载中…</span>
+      <span class="tag on" id="cat">素材库读取中…</span>
+    </div>
+    <div class="card tight" style="margin-bottom:10px">
+      <h2>人体材质 · 四层通道</h2>
+      <canvas id="bodyBall" width="120" height="120" style="width:100%;height:120px;border-radius:12px;display:block"></canvas>
+      <div class="row" style="margin-top:8px"><span class="tag on" id="bodyName">瓷肌 · 冷白</span></div>
+      <div class="chips" id="bodies"></div>
+      <div class="channels" id="channels"></div>
+    </div>
+    <h2 style="font-size:10.5px;color:var(--mut);letter-spacing:.08em;margin:0 0 8px">OUTLINER · 搭建层</h2>
+    <div class="tree" id="tree"></div>
+    <div class="card tight" style="margin-top:12px">
+      <h2>素材</h2>
+      <button class="btn ghost sm" id="aiSearch" style="width:100%;margin-bottom:6px">AI 自主搜素材</button>
+      <button class="btn ghost sm" id="upload" style="width:100%">上传 / 抠图入库</button>
+      <div style="font-size:10px;color:var(--mut-2);margin-top:7px;line-height:1.5">
+        全动漫向，实拍不收录。素材以同一 schema 并入本地库，不落外部文件。
+      </div>
+    </div>
+    <div class="card tight" style="margin-top:12px">
+      <h2>自定义上传 · AI / 你都可以</h2>
+      <input type="text" id="upName" placeholder="名称：雾紫双马尾发束 / 做好的头部模块">
+      <div class="chips" id="upKinds" style="margin-top:6px"></div>
+      <input type="text" id="upDesc" placeholder="参数化描述（动漫向，实拍拒收）" style="margin-top:6px">
+      <button class="btn ghost sm" id="upSend" style="width:100%;margin-top:6px">上传入库</button>
+      <div class="tag" id="upSt" style="margin-top:6px">材质 / 头发 / 皮肤 / 成品 / 模块都能传</div>
+    </div>
+    <div class="card tight" style="margin-top:12px">
+      <h2>模块库 · 分块做</h2>
+      <div class="row"><span class="tag on" id="wfLabel">分块做</span><span class="tag" id="modCount">0 个模块</span></div>
+      <div class="chips" id="moduleList" style="margin-top:6px"></div>
+      <div style="font-size:10px;color:var(--mut-2);margin-top:7px;line-height:1.5">
+        搭好一块存档 → 清空画布做下一块 → 全部做完点「智能结合」。
+        每个模块都自动落盘，对话中断也不会丢；默认全选，点条目可切换选中。
+      </div>
+    </div>
+    <div class="card tight" style="margin-top:12px">
+      <h2>素材扩展 · 社区推荐</h2>
+      <span class="tag on" id="libCount">内置素材库</span>
+      <div id="communityList" style="margin-top:7px"></div>
+      <div style="font-size:10px;color:var(--mut-2);margin-top:7px;line-height:1.5">
+        内置只是起点：AI 可自行调取下载更多素材，按同一 schema 并入本地库。
+        下面是查证到的社区项目，点一下只把「让 AI 去取」发进对话，
+        不自动下载、不伪造内置、不从 CDN 加载。
+      </div>
+    </div>
+  </div>
+
+  <!-- 中：视口 -->
+  <div class="view">
+    <canvas id="cv"></canvas>
+    <div class="hud tl">
+      <span class="pill" id="hudLayer">当前层 · 骨骼</span>
+      <span class="pill" id="hudMode">自动</span>
+    </div>
+    <div class="hud tr"><span class="pill" id="hudShade">材质</span><span class="pill" id="hudAngle">360° · 0°</span></div>
+    <div class="hud bl"><span class="pill" id="hudStats">层 0/15 · 素材 0 · tris 0</span></div>
+    <div class="gizmo"><i class="x"></i><i class="y"></i><i class="z"></i><b class="gx">X</b><b class="gy">Y</b><b class="gz">Z</b></div>
+    <div class="float" id="float">
+      <div class="head"><b>实时步骤 · 直接改思路</b><button class="btn ghost sm" id="floatHide">收起</button></div>
+      <div class="feed" id="floatFeed"></div>
+      <div class="compose">
+        <input type="text" id="hint" placeholder="直接告诉它换掉哪里，不终止对话…">
+        <button class="btn sm" id="sendHint">发送</button>
+      </div>
+      <div style="font-size:10px;color:var(--mut-2);margin-top:7px;line-height:1.5">
+        思路还不对就切「手动」自己搭。随时退出再进来，进度不丢。<br>
+        历史作品：返回后到「全部功能 → 3D 空间 · 历史作品」。
+      </div>
+    </div>
+    <button class="capsule hide" id="capsule">展开实时步骤 ▸</button>
+  </div>
+
+  <!-- 右：Properties 属性编辑器 -->
+  <div class="right" id="right">
+    <div class="card tight" style="margin-bottom:10px">
+      <h2>属性 · <span id="propTitle">用户工具</span></h2>
+      <div class="row"><input type="text" id="toolSearch" placeholder="搜工具（AI 端 1700+ 项）"></div>
+      <div class="row" style="margin-top:4px">
+        <span class="tag on" id="countUser">用户 42</span>
+        <span class="tag" id="countAi">AI 0</span>
+      </div>
+      <div style="font-size:10px;color:var(--mut-2);line-height:1.5;margin-top:4px">
+        用户端只放移动 / 搭建 / 调色 / 视口等主要动作；AI 在后台逐项调上千个专业参数。
+      </div>
+    </div>
+    <div id="props"></div>
+  </div>
+
+  <!-- 底：Timeline + 事件流 -->
+  <div class="timeline">
+    <div class="frames" id="frames"></div>
+    <div class="feed" id="feed"></div>
+  </div>
+</div>
+<script data-fork-boot>
+(function(){
+  // 官方 LocalWebScreen 把运行时 token 放在页面 URL 的 ?token= 里。
+  // 同源 API 请求不会自动继承父 URL 的 query，这里统一补上，
+  // 让每个 fetch 都通过官方 connection.requestRejection，不绕开认证。
+  var T = new URLSearchParams(location.search).get('token') || '';
+  if (!T) return;
+  var f = window.fetch;
+  window.fetch = function(u, o) {
+    if (typeof u === 'string' && u.indexOf('/dsh-go/fork/') === 0) {
+      var url = new URL(u, location.origin);
+      if (!url.searchParams.has('token')) url.searchParams.set('token', T);
+      return f(url.toString(), o);
+    }
+    return f(u, o);
+  };
+})();
+</script>
+<script data-fork-dynamics>
+// 3D 空间动态解算器（零依赖、确定性、引擎与前端共用同一份）。
+//
+// 用户要的「身体固定，但头发 / 布料随身体转动晃动」在这里真跑物理：
+//   * 固定步长 Verlet 积分（1/60s，最多 4 子步），不用 requestAnimationFrame 的
+//     帧长直接积分 —— 30/60/144Hz 下结果一致，长帧不会把布料炸开；
+//   * 发束链 + 布料网格各自有结构 / 剪切 / 弯曲约束，迭代松弛；
+//   * 身体转动的角速度 ω 转成切向惯性力，锚点跟着头骨走，自由节点滞后甩动；
+//   * 风、重力、阻尼、球形碰撞（头 / 躯干）全部进解算；
+//   * 参数由 tools.js 的 ai-hair / ai-cloth / ai-physics / u-view / u-output 给出，
+//     AI 只调参数，不需要写代码；每次调参都会进对话事件流让用户实时看到。
+//
+// 方法参考：three.js webgpu_compute_cloth 的 Verlet、@tunakite03/oxygen 的
+// VerletWorld（固定步长 + 约束松弛）、VRM spring-bone 的骨骼驱动弹簧。
+// 不引入 Rapier / Cannon / Ammo 等 WASM 或 CDN 依赖：本机同源、离线可跑。
+
+const FD_HAIR = 8;        // 发束数
+const FD_HAIR_N = 7;      // 每束节点数
+const FD_CLOTH_W = 8;     // 布料网格宽
+const FD_CLOTH_H = 6;     // 布料网格高
+const FD_DT = 1 / 60;
+const FD_ITER = 10;       // 约束松弛迭代
+
+function fdAvg(_obj, vals, fallback) {
+  // vals 已经是取出来的数值数组（见 pick），不能再拿它当键回查对象。
+  const nums = (vals ?? []).map(Number).filter(Number.isFinite);
+  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : fallback;
+}
+
+/** 从工具状态读出真实物理参数（AI 端 1735 项 / 用户端开关都落到这里）。 */
+function fdParamsFromTools(ts = {}) {
+  const hair = ts['ai-hair'] ?? {};
+  const cloth = ts['ai-cloth'] ?? {};
+  const phys = ts['ai-physics'] ?? {};
+  const view = ts['u-view'] ?? {};
+  const out = ts['u-output'] ?? {};
+  const hairKeys = Object.keys(hair);
+  const clothKeys = Object.keys(cloth);
+  const pick = (o, keys, suffix) => keys.filter(k => k.endsWith(suffix)).map(k => o[k]);
+  return {
+    enabled: view.dynamics !== false,
+    amp: Math.max(0, Number(view.motionAmp ?? 60)) / 100,
+    action: out.action ?? 'idle',
+    hairGravity: fdAvg(hair, pick(hair, hairKeys, '_gravity'), 100) / 100,
+    hairWind: fdAvg(hair, pick(hair, hairKeys, '_wind'), 25) / 100,
+    hairCurl: fdAvg(hair, pick(hair, hairKeys, '_curl'), 20) / 100,
+    hairLength: fdAvg(hair, pick(hair, hairKeys, '_length'), .6),
+    clothStiff: fdAvg(cloth, pick(cloth, clothKeys, '_stiff'), 40) / 100,
+    clothDamp: fdAvg(cloth, pick(cloth, clothKeys, '_damp'), 30) / 100,
+    clothWind: fdAvg(cloth, pick(cloth, clothKeys, '_wind'), 20) / 100,
+    clothMass: fdAvg(cloth, pick(cloth, clothKeys, '_mass'), 20) / 100,
+    selfCollide: clothKeys.filter(k => k.endsWith('_selfCollide')).some(k => cloth[k] === true),
+    physDamp: Number(phys['布料体_damp'] ?? 20) / 100,
+    bounce: Number(phys['布料体_bounce'] ?? 20) / 100,
+  };
+}
+
+const fdNode = (x, y, z, pinned = false) => ({ x, y, z, px: x, py: y, pz: z, pinned });
+
+/** 建立发束链 + 布料网格的初始状态；同样的参数必得同样的状态。 */
+function fdCreateState(p = fdParamsFromTools()) {
+  const hair = [];
+  for (let i = 0; i < FD_HAIR; i++) {
+    const a = (i / FD_HAIR) * Math.PI * 2;
+    const ax = Math.cos(a) * .18, az = Math.sin(a) * .12;
+    const len = Math.max(.15, Math.min(1.2, p.hairLength)) / FD_HAIR_N;
+    const chain = [];
+    for (let j = 0; j < FD_HAIR_N; j++) {
+      chain.push(fdNode(ax, 1.36 - j * len, az - .02, j === 0));
+    }
+    hair.push({ chain, seg: len, ax, az, phase: i * .77 });
+  }
+  const cloth = [];
+  for (let y = 0; y < FD_CLOTH_H; y++) {
+    const row = [];
+    for (let x = 0; x < FD_CLOTH_W; x++) {
+      const u = x / (FD_CLOTH_W - 1) - .5;
+      row.push(fdNode(u * .72, .62 - y * .19, -.08 - y * .01, y === 0));
+    }
+    cloth.push(row);
+  }
+  return {
+    t: 0, acc: 0, hair, cloth,
+    cw: .72 / (FD_CLOTH_W - 1), ch: .19,
+    p: { ...p }, omega: 0, lastAngle: 0,
+  };
+}
+
+function fdForce(st, node, i, wind) {
+  const p = st.p, t = st.t;
+  // 重力（-Y）
+  let ax = 0, ay = -9.8 * (0.5 + p.hairGravity * .5), az = 0;
+  // 确定性风场：不用 Math.random，正弦相位由节点序号决定
+  const gust = Math.sin(t * 1.7 + i * .91) * .5 + Math.sin(t * .63 + i * 1.7) * .5;
+  ax += gust * wind * 6;
+  az += Math.cos(t * 1.31 + i * .53) * wind * 3;
+  // 身体转动的惯性：ω 越大，自由节点越往转身反方向滞后
+  ax += -st.omega * .9 * node.z;
+  az += st.omega * .9 * node.x;
+  return [ax, ay, az];
+}
+
+function fdIntegrate(st, nodes, dt, idxBase, wind) {
+  const p = st.p;
+  const damp = Math.max(.82, 1 - (p.clothDamp * .35 + p.physDamp * .15) * dt * 6);
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.pinned) { n.px = n.x; n.py = n.y; n.pz = n.z; continue; }
+    const [ax, ay, az] = fdForce(st, n, idxBase + i, wind);
+    const vx = (n.x - n.px) * damp, vy = (n.y - n.py) * damp, vz = (n.z - n.pz) * damp;
+    n.px = n.x; n.py = n.y; n.pz = n.z;
+    n.x += vx + ax * dt * dt * 60 * p.amp;
+    n.y += vy + ay * dt * dt * 60 * p.amp;
+    n.z += vz + az * dt * dt * 60 * p.amp;
+  }
+}
+
+function fdRelax(a, b, rest, stiffness) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+  const diff = (d - rest) / d * stiffness * .5;
+  const mx = dx * diff, my = dy * diff, mz = dz * diff;
+  if (!a.pinned) { a.x += mx; a.y += my; a.z += mz; }
+  if (!b.pinned) { b.x -= mx; b.y -= my; b.z -= mz; }
+}
+
+function fdCollide(n, cx, cy, cz, r, bounce = 0) {
+  const dx = n.x - cx, dy = n.y - cy, dz = n.z - cz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d >= r || d < 1e-6) return;
+  const k = r / d;
+  n.x = cx + dx * k; n.y = cy + dy * k; n.z = cz + dz * k;
+  if (bounce > 0) {
+    // Verlet 里 prev 决定速度：反向并衰减，就是一次带弹性的接触。
+    n.px = n.x - (n.px - n.x) * bounce;
+    n.py = n.y - (n.py - n.y) * bounce;
+    n.pz = n.z - (n.pz - n.z) * bounce;
+  }
+}
+
+/** 推进一帧。body: { angle, head:[x,y,z], torso:[x,y,z], bob }。 */
+function fdStep(st, dtRaw, body = {}) {
+  const p = st.p;
+  if (!p.enabled) return st;
+  const dt = Math.min(Math.max(dtRaw || FD_DT, 0), 1 / 20);
+  // 角速度：身体转动越快，头发/布料甩得越明显；动作预设也会驱动
+  const angle = Number(body.angle ?? 0);
+  let omega = (angle - st.lastAngle) / Math.max(dt, 1e-3);
+  st.lastAngle = angle;
+  if (p.action === 'turn') omega += 2.2 * p.amp;
+  if (p.action === 'walk') omega += Math.sin(st.t * 4) * .9 * p.amp;
+  if (p.action === 'cast') omega += Math.sin(st.t * 2.3) * 1.6 * p.amp;
+  st.omega = Math.max(-8, Math.min(8, omega));
+  st.t += dt;
+  st.acc += dt;
+  let steps = 0;
+  const head = body.head ?? [0, 1.36, 0];
+  const torso = body.torso ?? [0, .5, 0];
+  while (st.acc >= FD_DT && steps < 4) {
+    st.acc -= FD_DT; steps++;
+    // 发束：锚点绑头骨，随身体一起转
+    for (const s of st.hair) {
+      const c = Math.cos(angle), si = Math.sin(angle);
+      const ax = s.ax * c - s.az * si, az = s.ax * si + s.az * c;
+      s.chain[0].x = head[0] + ax; s.chain[0].y = head[1]; s.chain[0].z = head[2] + az;
+      s.chain[0].px = s.chain[0].x; s.chain[0].py = s.chain[0].y; s.chain[0].pz = s.chain[0].z;
+      fdIntegrate(st, s.chain, FD_DT, s.phase * 10, p.hairWind);
+      for (let it = 0; it < FD_ITER; it++) {
+        for (let j = 0; j < s.chain.length - 1; j++)
+          fdRelax(s.chain[j], s.chain[j + 1], s.seg, .55 + p.hairCurl * .35);
+        for (let j = 1; j < s.chain.length - 1; j++)
+          fdRelax(s.chain[j - 1], s.chain[j + 1], s.seg * 1.8, .12 + p.hairCurl * .5);
+        for (let j = 1; j < s.chain.length; j++) {
+          fdCollide(s.chain[j], head[0], head[1], head[2], .22, p.bounce);
+          fdCollide(s.chain[j], torso[0], torso[1], torso[2], .3, p.bounce);
+        }
+      }
+    }
+    // 布料：顶排固定，网格约束松弛
+    const flat = st.cloth.flat();
+    fdIntegrate(st, flat, FD_DT, 200, p.clothWind);
+    for (let it = 0; it < FD_ITER; it++) {
+      for (let y = 0; y < FD_CLOTH_H; y++) for (let x = 0; x < FD_CLOTH_W; x++) {
+        const n = st.cloth[y][x];
+        if (x + 1 < FD_CLOTH_W) fdRelax(n, st.cloth[y][x + 1], st.cw, .35 + p.clothStiff * .5);
+        if (y + 1 < FD_CLOTH_H) fdRelax(n, st.cloth[y + 1][x], st.ch, .35 + p.clothStiff * .5);
+        if (x + 1 < FD_CLOTH_W && y + 1 < FD_CLOTH_H)
+          fdRelax(n, st.cloth[y + 1][x + 1], Math.hypot(st.cw, st.ch), .12 + p.clothStiff * .25);
+      }
+      for (let y = 1; y < FD_CLOTH_H; y++) for (let x = 0; x < FD_CLOTH_W; x++) {
+        const n = st.cloth[y][x];
+        fdCollide(n, torso[0], torso[1], torso[2], .3 + p.clothMass * .05, p.bounce);
+        // 自碰撞：隔一个节点的同层顶点太近时推开，避免布料自己穿自己。
+        if (p.selfCollide && x + 2 < FD_CLOTH_W)
+          fdRelax(n, st.cloth[y][x + 2], st.cw * 1.1, .18);
+      }
+    }
+  }
+  return st;
+}
+
+/** 给渲染层用的只读采样。 */
+function fdHair(st) { return st.hair.map(s => s.chain.map(n => [n.x, n.y, n.z])); }
+function fdCloth(st) { return st.cloth.map(row => row.map(n => [n.x, n.y, n.z])); }
+function fdStats(st) {
+  const free = st.hair.flatMap(s => s.chain).filter(n => !n.pinned).length +
+               st.cloth.flat().filter(n => !n.pinned).length;
+  return { t: Number(st.t.toFixed(2)), omega: Number(st.omega.toFixed(3)),
+           freeNodes: free, hair: st.hair.length, cloth: `${FD_CLOTH_W}×${FD_CLOTH_H}`,
+           enabled: st.p.enabled, action: st.p.action, amp: st.p.amp };
+}
+
+/** 确定性自检：同参数同输入跑两次，末态逐位一致。 */
+function fdDeterminismCheck(p) {
+  const run = () => {
+    const st = fdCreateState(p);
+    for (let i = 0; i < 40; i++) fdStep(st, FD_DT, { angle: i * .05, head: [0, 1.36, 0], torso: [0, .5, 0] });
+    return fdHair(st).flat().flat();
+  };
+  const a = run(), b = run();
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+</script>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const LAYERS=[['skeleton','骨骼'],['skin','皮肤'],['eyes','眼睛'],['lashes','睫毛'],['brows','眉'],['face','五官与表情'],['hair','头发与反重力假发'],['cloth','布料与服饰'],['fiber','光纤与发光'],['fx','特效与反重力件'],['accessory','饰品'],['shader','动漫着色'],['pose','动作与骨骼动画'],['backdrop','背景与场景'],['motion','成片与视频']];
+const SHADES=['clay','wire','material','line'],PALETTE=['#a9b6ff','#e0b3c8','#b9e0cf','#d8c8a8','#c0b6e8','#a8d0e0','#e3bd7a','#8fd6b4','#e79a9a','#6f7280','#f0d9cf','#3a3446'];
+let sid=null,mode='auto',cur='skeleton',progress=0,drag=null,lseq=-1,floatOpen=true;
+let shade='material',tier='user',TD=null,openGroups=new Set(),search='';
+let DYN=fdCreateState(fdParamsFromTools({})),FRAME_DT=1/60,lastFrame=0;
+let workflow='block',upKind='material',deselectedMods=new Set(),modItems=[];
+const chosenMods=()=>modItems.filter(m=>!deselectedMods.has(m.id)).map(m=>m.id);
+const UP_KINDS=[['material','材质'],['hair','头发/发束'],['skin','皮肤'],['eyes','眼睛'],
+  ['cloth','布料'],['fiber','光纤'],['fx','特效'],['accessory','饰品'],
+  ['module','做好的模块'],['finished','成品模型'],['other','其它']];
+// 视口与右侧属性共用同一份工具状态：改工具面板画面立刻变，拖画面松手回写工具。
+const vw=()=>TD?.state?.['u-view']||{};
+const getOrbit=()=>Number(vw().orbit??0),getZoom=()=>Number(vw().zoom??100)/100;
+const curAngle=()=>(getOrbit()+({front:0,side:90,iso:45,top:0}[vw().camera??'front']??0))*Math.PI/180;
+let CUR_A=0,CUR_Z=1,CUR_TOP=false;
+
+const Q=new URLSearchParams(location.search),api='/dsh-go/fork/space3d/api/';
+const q=(p,o)=>api+p+'?id='+encodeURIComponent(sid||'')+(o?'&'+o:'');
+const get=(p,o)=>fetch(q(p,o)).then(r=>r.json());
+
+/* ---------------- 会话与目录 ---------------- */
+const RESUME=Q.get('resume')==='1';
+if(RESUME)$('#sid').textContent='恢复上次进度…';
+get('create','prompt='+encodeURIComponent(Q.get('prompt')||'')+'&session='+encodeURIComponent(Q.get('session')||'')+(RESUME?'&resume=1':''))
+ .then(async s=>{
+   sid=s.id;$('#sid').textContent=s.sessionId?'对话 '+s.sessionId.slice(0,10):'未绑定对话';
+   workflow=s.workflow||'block';syncWorkflow();
+   if(s.layers){progress=s.layers.filter(l=>l.done).length;
+    const nx=s.layers.find(l=>!l.done);cur=nx?nx.id:'skeleton';
+    $('#hudLayer').textContent='当前层 · '+(LAYERS.find(x=>x[0]===cur)?.[1]||'');drawTree();}
+   if(s.resumed)$('#sid').textContent='已恢复 · '+progress+'/'+LAYERS.length+' 层';
+   bindWorkflow();renderUpKinds();
+   await Promise.all([loadTools(),loadMaterials()]);
+   await loadModules();
+   if(Q.get('prompt')&&!s.resumed)autoRun();
+ });
+fetch(api+'catalog').then(r=>r.json()).then(d=>{
+ $('#cat').textContent=d.count.toLocaleString()+' 条 · '+d.layers.length+' 层';
+ $('#libCount').textContent='内置 '+d.count.toLocaleString()+' 条 · 动漫向';
+});
+loadCommunity();
+async function loadCommunity(){
+ try{const d=await fetch(api+'community').then(r=>r.json());
+  $('#communityList').innerHTML=d.items.slice(0,7).map(x=>
+   '<button class="mini" data-cid="'+x.id+'" title="'+x.why.replace(/"/g,'&quot;')+'">'+x.name+'</button>').join('')+
+   '<div style="font-size:10px;color:var(--mut-2);margin-top:6px">共 '+d.total+' 项可查 · 全部推荐下载，未内置</div>';
+  $$('#communityList [data-cid]').forEach(b=>b.onclick=async()=>{
+   try{const r=await fetch(api+'community/request?id='+encodeURIComponent(sid||'')+'&item='+b.dataset.cid).then(r=>r.json());
+    if(r.ok){b.classList.add('on');b.textContent='已交给 AI 去取';}
+    else b.textContent='请求失败';}catch(_){b.textContent='引擎未就绪';}
+  });}catch(_){$('#communityList').textContent='引擎未就绪';}
+}
+
+async function refreshState(){
+ try{const st=await get('state');
+  if(st.ok){progress=st.layers.filter(l=>l.done).length;
+   const nx=st.layers.find(l=>!l.done);cur=nx?nx.id:'skeleton';
+   $('#hudLayer').textContent='当前层 · '+(LAYERS.find(x=>x[0]===cur)?.[1]||'');drawTree();}
+ }catch(_){}
+ await Promise.all([loadTools(),loadModules(),refreshDyn()]);
+}
+async function loadModules(){
+ try{const d=await fetch(api+'modules/list').then(r=>r.json());
+  modItems=d.items||[];
+  $('#modCount').textContent=modItems.length+' 个模块';
+  $('#moduleList').innerHTML=modItems.length?modItems.map(m=>
+   '<button class="mini'+(deselectedMods.has(m.id)?'':' on')+'" data-mid="'+m.id+'" title="'+m.layerCount+' 层 · '+m.bodyMaterial+'">'+m.name+'</button>').join('')
+   :'<span class="tag">还没存档，先搭一块再点「保存模块」</span>';
+  $$('#moduleList [data-mid]').forEach(b=>b.onclick=()=>{
+   deselectedMods.has(b.dataset.mid)?deselectedMods.delete(b.dataset.mid):deselectedMods.add(b.dataset.mid);
+   b.classList.toggle('on',!deselectedMods.has(b.dataset.mid));
+  });}catch(_){$('#moduleList').textContent='引擎未就绪';}
+}
+function renderUpKinds(){
+ $('#upKinds').innerHTML=UP_KINDS.map(k=>'<button class="mini'+(k[0]===upKind?' on':'')+'" data-uk="'+k[0]+'">'+k[1]+'</button>').join('');
+ $$('#upKinds [data-uk]').forEach(b=>b.onclick=()=>{upKind=b.dataset.uk;renderUpKinds();});
+}
+function syncWorkflow(){
+ const block=workflow==='block';
+ $('#wf').textContent=block?'分块做':'从零做到头';$('#wf').classList.toggle('on',block);
+ $('#wfLabel').textContent=block?'分块做':'从零做到头';
+}
+function bindWorkflow(){
+ $('#wf').onclick=async()=>{
+  workflow=workflow==='block'?'continuous':'block';
+  const d=await get('modules/workflow','mode='+workflow);
+  if(d.ok){syncWorkflow();push('workflow',workflow==='block'?'已切分块做：一模块一存档，中断不丢':'已切从零做到头：连续搭建，进度仍自动快照');}
+ };
+ $('#modSave').onclick=async()=>{
+  const d=await get('modules/save','name='+encodeURIComponent('模块 '+(modItems.length+1)));
+  if(d.ok){deselectedMods.clear();await loadModules();push('module','模块已存档：'+d.module.name);}
+  else push('module','还没有可存档的层，先搭一步');
+ };
+ $('#modClear').onclick=async()=>{
+  const d=await get('modules/clear');
+  if(d.ok){await refreshState();push('module','画布已清空，接着做下一个模块（'+d.modules+' 个已存档）');}
+ };
+ $('#modCombine').onclick=async()=>{
+  const ids=chosenMods();
+  const d=await get('modules/combine','ids='+ids.join(','));
+  if(d.ok){await refreshState();push('combine','智能结合 '+d.modules+' 个模块 → '+d.merged+' 件素材 / '+d.cover+' 层，AI 正在优化接缝');}
+  else push('combine','还没有可结合的模块，先存档几块');
+ };
+ $('#resumeBtn').onclick=async()=>{
+  $('#sid').textContent='恢复上次进度…';
+  const d=await get('checkpoint/resume');
+  if(d.ok){workflow='block';syncWorkflow();await refreshState();
+   $('#sid').textContent='已恢复 · '+d.done+'/'+LAYERS.length+' 层';
+   push('resume','已恢复自动快照 '+d.checkId+' · 从断点接着做');}
+  else{$('#sid').textContent='没有可恢复的进度';push('resume','还没有进度快照，先搭一步');}
+ };
+ $('#upSend').onclick=async()=>{
+  const name=$('#upName').value.trim(),desc=$('#upDesc').value.trim();
+  if(!name){$('#upSt').textContent='先填个名称';return;}
+  const d=await get('upload/custom','name='+encodeURIComponent(name)+'&kind='+upKind+
+   '&desc='+encodeURIComponent(desc)+(upKind==='other'?'&layer='+cur:''));
+  if(d.ok){$('#upSt').textContent='已入库：'+name+' → '+(LAYERS.find(x=>x[0]===d.layer)?.[1]||d.layer);
+   $('#upName').value='';$('#upDesc').value='';await refreshState();}
+  else $('#upSt').textContent=d.error==='realistic-rejected'?'实拍不收录，请换动漫向描述':'入库失败';
+ };
+}
+async function loadTools(){
+ TD=await get('tools','tier='+tier);
+ $('#countUser').textContent='用户 '+TD.userCount;
+ $('#countAi').textContent='AI '+TD.aiCount;
+ $('#propTitle').textContent=tier==='user'?'用户工具':'AI 专业工具';
+ $('#tier').textContent=tier==='user'?'用户工具':'AI 专业工具';
+ $('#tier').classList.toggle('on',tier==='user');
+ renderProps();draw();refreshDyn();
+}
+async function refreshDyn(){
+ try{const d=await fetch(api+'dynamics?id='+encodeURIComponent(sid||'')).then(r=>r.json());
+  if(d.ok)DYN.p={...d.params};}catch(_){}
+}
+async function loadMaterials(){
+ const d=await fetch(api+'materials').then(r=>r.json());
+ $('#bodies').innerHTML=d.bodies.map(b=>'<button class="mini" data-body="'+b.id+'" title="'+b.label+'">'+b.label.split(' · ')[0]+'</button>').join('');
+ $$('#bodies .mini').forEach(b=>b.onclick=async()=>{await fetch(api+'materials/apply?body='+b.dataset.body+'&id='+encodeURIComponent(sid));await loadTools();});
+ $('#channels').innerHTML=d.channels.map((c,i)=>'<span class="tag'+(i<2?' on':'')+'" title="'+c.desc+'">'+c.label+'</span>').join('');
+}
+
+/* ---------------- 属性面板（全自绘控件，零原生滑块/选择器）---------------- */
+function ctrl(g,t){
+ const v=TD.state[g.id]?.[t.k],id=g.id+'::'+t.k;
+ const w=(inner)=>'<div class="tool" data-g="'+g.id+'" data-k="'+t.k+'"><span class="tl">'+t.label+'</span>'+inner+'</div>';
+ if(t.type==='seg')return w('<div class="segs">'+t.opts.map(o=>'<button class="mini'+(String(v)===o[0]?' on':'')+'" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>');
+ if(t.type==='range'){
+  const pct=((v-t.min)/(t.max-t.min))*100;
+  return w('<div class="slider" data-min="'+t.min+'" data-max="'+t.max+'" data-step="'+t.step+'"><i style="width:'+pct+'%"></i><b>'+v+(t.unit||'')+'</b></div>');
+ }
+ if(t.type==='toggle')return w('<button class="tag'+(v?' on':'')+'" data-toggle="1">'+(v?'开':'关')+'</button>');
+ if(t.type==='color')return w('<button class="swatch" data-color="1" style="background:'+v+'"></button>');
+ if(t.type==='vec3')return w('<div class="vec">'+v.map((n,i)=>'<button class="num" data-i="'+i+'" data-v="'+n+'">'+n+'</button>').join('')+'</div>');
+ if(t.type==='text')return w('<input type="text" data-text="1" value="'+String(v??'').replace(/"/g,'&quot;')+'">');
+ if(t.type==='action')return w('<button class="btn ghost sm" data-action="'+g.id+'.'+t.k+'" style="width:100%">'+t.label+'</button>');
+ return '';
+}
+function renderProps(){
+ const box=$('#props'),s=search.trim();
+ let html='',shown=0;
+ for(const g of TD.groups){
+  const tools=s?g.tools.filter(t=>t.label.includes(s)||t.k.includes(s)):g.tools;
+  if(!tools.length)continue;
+  const open=s||openGroups.has(g.id)||tier==='user';
+  if(s&&shown>=140)break;
+  html+='<div class="gcard"><button class="ghead" data-g="'+g.id+'"><span>'+g.icon+' '+g.label+'</span><span class="gm">'+tools.length+(open?' ▾':' ▸')+'</span></button>';
+  if(open){
+   html+='<div class="gbody">';
+   let inGroup=0;
+   for(const t of tools){if(s&&shown>=140)break;if(inGroup>=120)break;html+=ctrl(g,t);shown++;inGroup++;}
+   if(tools.length>inGroup)html+='<div class="tag">还有 '+(tools.length-inGroup)+' 项 · 用上方搜索定位</div>';
+   html+='</div>';
+  }
+  html+='</div>';
+ }
+ if(!html)html='<div class="card tight"><h2>没有匹配的工具</h2><span class="tag">换个关键词</span></div>';
+ box.innerHTML=html;
+ $$('#props .ghead').forEach(b=>b.onclick=()=>{openGroups.has(b.dataset.g)?openGroups.delete(b.dataset.g):openGroups.add(b.dataset.g);renderProps();});
+ $$('#props .mini[data-v]').forEach(b=>b.onclick=()=>set(b.closest('.tool'),b.dataset.v));
+ $$('#props [data-toggle]').forEach(b=>b.onclick=()=>set(b.closest('.tool'),!(b.classList.contains('on'))));
+ $$('#props .swatch').forEach(b=>b.onclick=()=>{const cur=rgbToHex(b.style.background),i=PALETTE.indexOf(cur);set(b.closest('.tool'),PALETTE[(i+1+PALETTE.length)%PALETTE.length]);});
+ $$('#props .num').forEach(b=>b.onclick=()=>{const t=b.closest('.tool'),cur=TD.state[t.dataset.g]?.[t.dataset.k]||[0,0,0];cur[+b.dataset.i]+=.1;set(t,JSON.stringify(cur));});
+ $$('#props .slider').forEach(b=>bindSlider(b));
+ $$('#props [data-text]').forEach(b=>b.onchange=()=>set(b.closest('.tool'),b.value));
+ $$('#props [data-action]').forEach(b=>b.onclick=async()=>{await get('tools/action','name='+encodeURIComponent(b.dataset.action));await loadTools();});
+}
+function rgbToHex(s){const m=/rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(s);return m?'#'+[1,2,3].map(i=>(+m[i]).toString(16).padStart(2,'0')).join(''):'#a9b6ff';}
+function bindSlider(el){
+ const step=+el.dataset.step||1,min=+el.dataset.min,max=+el.dataset.max,tool=el.closest('.tool');
+ let pending=null;
+ el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);move(e);};
+ el.onpointermove=e=>{if(e.buttons)move(e);};
+ el.onpointerup=()=>{if(pending!==null){set(tool,pending);pending=null;}};
+ el.onpointercancel=()=>{pending=null;};
+ function move(e){const r=el.getBoundingClientRect(),p=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+  const raw=min+(max-min)*p,v=Math.round(raw/step)*step;
+  el.querySelector('i').style.width=(p*100)+'%';el.querySelector('b').textContent=v;pending=v;}
+}
+async function apply(g,k,v){
+ return get('tools/apply','group='+encodeURIComponent(g)+'&key='+encodeURIComponent(k)+'&value='+encodeURIComponent(v));
+}
+async function set(el,v,opt={}){
+ const g=el.dataset.g,k=el.dataset.k;
+ const d=await apply(g,k,v);
+ if(d.ok&&!opt.silent){TD.state[g]=TD.state[g]||{};TD.state[g][k]=d.value;renderProps();draw();}
+}
+$('#toolSearch').oninput=e=>{search=e.target.value;renderProps();};
+$$('[data-tool]').forEach(b=>b.onclick=async()=>{
+ $$('[data-tool]').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ const d=await apply('u-transform','tool',b.dataset.tool);
+ if(d.ok&&TD.state['u-transform'])TD.state['u-transform'].tool=d.value;
+});
+$('#space').onclick=async()=>{
+ const now=vw().space??'world',next=(TD.state['u-transform']?.space??'world')==='local'?'world':'local';
+ const d=await apply('u-transform','space',next);
+ if(d.ok&&TD.state['u-transform']){TD.state['u-transform'].space=d.value;$('#space').textContent=d.value==='local'?'局部':'世界';}
+ renderProps();
+};
+$('#tier').onclick=async()=>{tier=tier==='user'?'ai':'user';openGroups.clear();await loadTools();};
+$('#dynToggle').onclick=async()=>{
+ const cur=TD?.state?.['u-view']?.dynamics!==false,next=!cur;
+ const d=await apply('u-view','dynamics',next);
+ if(d.ok){TD.state['u-view'].dynamics=d.value;$('#dynToggle').textContent=d.value?'动态 开':'动态 关';
+  $('#dynToggle').classList.toggle('on',!!d.value);refreshDyn();}
+};
+$('#undo').onclick=async()=>{await get('tools/undo');await loadTools();};
+$('#redo').onclick=async()=>{await get('tools/redo');await loadTools();};
+$('#snap').onclick=async()=>{await get('tools/snapshot','name=手动-'+new Date().toLocaleTimeString('zh-CN',{hour12:false}));await loadTools();};
+
+/* ---------------- 视口模式（白模 / 格子网 / 材质 / 线框上色）---------------- */
+$$('[data-shade]').forEach(b=>b.onclick=()=>{
+ $$('[data-shade]').forEach(x=>x.classList.remove('on'));b.classList.add('on');shade=b.dataset.shade;
+ $('#hudShade').textContent={clay:'白模',wire:'格子网',material:'材质',line:'线框上色'}[shade];draw();});
+
+/* ---------------- 层级树 / 搭建 ---------------- */
+function drawTree(){
+ $('#tree').innerHTML=LAYERS.map((l,i)=>'<button class="node'+(l[0]===cur?' sel':'')+'" data-l="'+l[0]+'">'+
+  '<span class="idx">'+String(i+1).padStart(2,'0')+'</span><span class="dot '+(i<progress?'ok':i===progress?'now':'')+'"></span>'+
+  '<span style="flex:1">'+l[1]+'</span></button>').join('');
+ $$('#tree .node').forEach(b=>b.onclick=()=>{cur=b.dataset.l;const lb=LAYERS.find(x=>x[0]===cur)[1];$('#hudLayer').textContent='当前层 · '+lb;drawTree();if(mode==='manual')step(cur);});
+ $('#frames').innerHTML=LAYERS.map((l,i)=>'<i class="'+(i<progress?'on':'')+'"></i>').join('');
+}
+function push(kind,text){const f=$('#feed'),e=document.createElement('div');e.className='e k-'+kind;
+ e.innerHTML='<b>'+String(lseq+1).padStart(3,'0')+'</b><span></span>';e.querySelector('span').textContent=text;
+ f.appendChild(e);f.scrollTop=f.scrollHeight;
+ const ff=$('#floatFeed'),c=e.cloneNode(true);ff.appendChild(c);ff.scrollTop=ff.scrollHeight;}
+setInterval(async()=>{if(sid==null)return;try{const d=await get('events','after='+lseq);
+ if(d.mode&&d.mode!==mode){mode=d.mode;syncMode();}
+ for(const e of d.events){lseq=Math.max(lseq,e.seq);push(e.type,e.text);}
+ if(d.events.some(e=>e.type==='tool'))refreshDyn();
+}catch(_){}},800);
+async function step(layer,query){const d=await get('advance','layer='+layer+(query?'&q='+encodeURIComponent(query):''));
+ if(!d.ok)return d;progress=Math.max(progress,LAYERS.findIndex(x=>x[0]===layer)+1);drawTree();return d;}
+async function autoRun(){if(mode!=='auto'||sid==null)return;
+ for(const [id] of LAYERS){if(mode!=='auto')break;cur=id;$('#hudLayer').textContent='当前层 · '+LAYERS.find(x=>x[0]===id)[1];drawTree();await step(id);await new Promise(r=>setTimeout(r,420));}}
+function syncMode(){const b=$('#mode');b.textContent=mode==='auto'?'自动 · AI 搭建':'手动 · 自己搭';b.classList.toggle('on',mode==='auto');$('#hudMode').textContent=mode==='auto'?'自动':'手动';}
+$('#mode').onclick=async()=>{mode=mode==='auto'?'manual':'auto';syncMode();await get('mode','mode='+mode);if(mode==='auto'&&progress<LAYERS.length)autoRun();};
+async function sendHint(){const t=$('#hint').value.trim();if(!t||!sid)return;$('#hint').value='';
+ const d=await get('hint','text='+encodeURIComponent(t));if(d.ok)await step(cur,t);}
+$('#sendHint').onclick=sendHint;$('#hint').onkeydown=e=>{if(e.key==='Enter')sendHint();};
+$('#collapse').onclick=()=>{floatOpen=!floatOpen;$('#float').classList.toggle('hide',!floatOpen);$('#capsule').classList.toggle('hide',floatOpen);$('#collapse').textContent=floatOpen?'折叠步骤':'展开步骤';};
+$('#floatHide').onclick=()=>{floatOpen=false;$('#float').classList.add('hide');$('#capsule').classList.remove('hide');$('#collapse').textContent='展开步骤';};
+$('#capsule').onclick=()=>{floatOpen=true;$('#float').classList.remove('hide');$('#capsule').classList.add('hide');$('#collapse').textContent='折叠步骤';};
+$('#dLeft').onclick=()=>{$('#left').classList.toggle('open');$('#right').classList.remove('open');};
+$('#dRight').onclick=()=>{$('#right').classList.toggle('open');$('#left').classList.remove('open');};
+$('#aiSearch').onclick=()=>{const q=$('#toolSearch').value.trim();step(cur,q||'动漫素材');};
+$('#upload').onclick=async()=>{await get('upload','name='+encodeURIComponent('我的动漫素材')+'&layer='+cur);};
+$('#save').onclick=async()=>{await get('save');};
+$('#motionBtn').onclick=async()=>{await get('motion','template=360%C2%B0%20%E5%B1%95%E7%A4%BA');};
+
+/* ---------------- 人体材质球（四层通道叠色示意）---------------- */
+function drawBall(){
+ const c=$('#bodyBall'),x=c.getContext('2d'),w=c.width,h=c.height;x.clearRect(0,0,w,h);
+ const base=TD?.state?.['u-color']?.main||'#f3e6df',sss=TD?.state?.['ai-mat-subsurface']?.subsurface_sssColor||'#e8b7b0';
+ const g=x.createRadialGradient(w*.38,h*.32,4,w*.5,h*.5,w*.46);
+ g.addColorStop(0,'#ffffff');g.addColorStop(.28,base);g.addColorStop(.78,sss);g.addColorStop(1,'#26283a');
+ x.fillStyle=g;x.beginPath();x.arc(w*.5,h*.5,w*.42,0,7);x.fill();
+ x.strokeStyle='rgba(255,255,255,.22)';x.lineWidth=1;x.beginPath();x.arc(w*.5,h*.5,w*.42,0,7);x.stroke();
+ x.fillStyle='rgba(255,255,255,.72)';x.font='10px system-ui';x.fillText('BASE · SSS · DETAIL · COAT',8,h-8);
+}
+
+/* ---------------- 视口：透视投影 + 四种专业显示 ---------------- */
+const cv=$('#cv'),cx=cv.getContext('2d');
+function fit(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio;cx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw();}
+addEventListener('resize',fit);
+cv.onpointerdown=e=>{drag=[e.clientX,getOrbit()];cv.setPointerCapture(e.pointerId);};
+cv.onpointermove=e=>{if(!drag)return;const deg=((drag[1]+(e.clientX-drag[0])*.8)%360+360)%360;
+ if(TD?.state?.['u-view'])TD.state['u-view'].orbit=Math.round(deg);};
+cv.onpointerup=()=>{if(drag&&sid)apply('u-view','orbit',Math.round(getOrbit()));drag=null;};
+cv.onwheel=e=>{e.preventDefault();if(TD?.state?.['u-view']){
+ const z=Math.max(50,Math.min(200,Number(vw().zoom??100)-e.deltaY*.4));TD.state['u-view'].zoom=Math.round(z);draw();}};
+function P(x,y,z){const c=Math.cos(CUR_A),s=Math.sin(CUR_A),X=x*c-z*s,Z=x*s+z*c,f=340/(340+Z);
+ return CUR_TOP?[X*f,-Z*f*.42,Z]:[X*f,y*f,Z];}
+const faceColor=()=>TD?.state?.['u-color']?.main||'#a9b6ff';
+function face(pts,color,lit){cx.beginPath();pts.forEach((p,i)=>{const q=P(p[0],p[1],p[2]);const X=W/2+q[0]*CUR_Z*60,Y=H*.56-q[1]*CUR_Z*60;i?cx.lineTo(X,Y):cx.moveTo(X,Y);});cx.closePath();
+ if(shade==='wire'){cx.strokeStyle='#7f86a8';cx.lineWidth=.8;cx.stroke();return;}
+ if(shade==='clay'){cx.fillStyle=lit?'#cfc9c2':'#b8b1a8';cx.fill();cx.strokeStyle='rgba(0,0,0,.18)';cx.lineWidth=.5;cx.stroke();return;}
+ cx.fillStyle=lit?color:shadeC(color);cx.fill();
+ if(shade==='line'){cx.strokeStyle='#26283a';cx.lineWidth=1.2;cx.stroke();}else{cx.strokeStyle='rgba(0,0,0,.24)';cx.lineWidth=.6;cx.stroke();}}
+function shadeC(hex){const n=parseInt(hex.slice(1),16);return'rgb('+Math.max(0,(n>>16)-56)+','+Math.max(0,((n>>8)&255)-56)+','+Math.max(0,(n&255)-56)+')';}
+let W=300,H=400;
+function draw(){
+ W=cv.clientWidth||300;H=cv.clientHeight||400;if(!W||!H)return;
+ const cam=vw().camera??'front';
+ CUR_A=curAngle();CUR_Z=getZoom();CUR_TOP=cam==='top';
+ cx.clearRect(0,0,W,H);
+ // 背景
+ const bg=cx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#26283a');bg.addColorStop(1,'#101116');cx.fillStyle=bg;cx.fillRect(0,0,W,H);
+ // 格子网（专业编辑器地面）
+ const showGrid=TD?.state?.['u-view']?.grid!==false||shade==='wire';
+ if(showGrid){cx.strokeStyle=shade==='wire'?'rgba(169,182,255,.28)':'rgba(169,182,255,.10)';cx.lineWidth=.7;
+  for(let i=-6;i<=6;i++){const a=P(i*.5,-.95,-3),b=P(i*.5,-.95,3);cx.beginPath();cx.moveTo(W/2+a[0]*CUR_Z*60,H*.56-a[1]*CUR_Z*60);cx.lineTo(W/2+b[0]*CUR_Z*60,H*.56-b[1]*CUR_Z*60);cx.stroke();
+   const c=P(-3,-.95,i*.5),d=P(3,-.95,i*.5);cx.beginPath();cx.moveTo(W/2+c[0]*CUR_Z*60,H*.56-c[1]*CUR_Z*60);cx.lineTo(W/2+d[0]*CUR_Z*60,H*.56-d[1]*CUR_Z*60);cx.stroke();}}
+ const done=i=>progress>i,main=faceColor(),accent=TD?.state?.['u-color']?.accent||'#e0b3c8';
+ if(done(0)){face([[-.16,-.1,0],[.16,-.1,0],[.13,.62,0],[-.13,.62,0]],main,1);face([[-.13,.62,0],[.13,.62,0],[.11,.95,0],[-.11,.95,0]],main,0);
+  face([[-.32,.3,0],[-.16,.1,0],[-.16,.55,0],[-.3,.6,0]],main,0);face([[.32,.3,0],[.16,.1,0],[.16,.55,0],[.3,.6,0]],main,1);}
+ if(done(1)){face([[-.15,.9,-.02],[.15,.9,-.02],[.14,1.28,-.02],[-.14,1.28,-.02]],TD?.state?.['ai-mat-base']?.base_color||'#f0d9cf',1);
+  face([[-.13,.62,-.03],[.13,.62,-.03],[.12,.95,-.03],[-.12,.95,-.03]],TD?.state?.['ai-mat-subsurface']?.subsurface_sssColor||'#ebd2c8',0);}
+ if(done(2)){cx.fillStyle=accent;[-.07,.07].forEach(x=>{const q=P(x,1.1,-.15);cx.beginPath();cx.ellipse(W/2+q[0]*CUR_Z*60,H*.56-q[1]*CUR_Z*60,3.2*CUR_Z,4.4*CUR_Z,0,0,7);cx.fill();});}
+ if(done(3)){cx.strokeStyle='#3a3446';cx.lineWidth=1.4;[-.07,.07].forEach(x=>{const q=P(x,1.15,-.16);cx.beginPath();cx.moveTo(W/2+q[0]*CUR_Z*60-4,H*.56-q[1]*CUR_Z*60);cx.lineTo(W/2+q[0]*CUR_Z*60+4,H*.56-q[1]*CUR_Z*60-2);cx.stroke();});}
+ // 头发：固定发根，自由节点由 Verlet 解算，随身体转动 / 风真实甩动
+ if(done(6)){face([[-.19,1.24,-.03],[.19,1.24,-.03],[.22,1.42,.02],[-.22,1.42,.02]],accent,1);
+  const strands=fdHair(DYN);
+  for(let bi=0;bi<strands.length;bi++){
+   cx.beginPath();
+   strands[bi].forEach((n,i)=>{const q=P(n[0],n[1],n[2]),X=W/2+q[0]*CUR_Z*60,Y=H*.56-q[1]*CUR_Z*60;
+    i?cx.lineTo(X,Y):cx.moveTo(X,Y);});
+   cx.strokeStyle=bi%2?accent:shadeC(accent);cx.lineWidth=(2.2+bi%3)*CUR_Z;
+   cx.lineCap='round';cx.stroke();
+  }}
+ // 布料：顶排固定，网格约束松弛，转身 / 动作时裙摆真实滞后
+ if(done(7)){const g=fdCloth(DYN);
+  for(let y=0;y<g.length-1;y++)for(let x=0;x<g[y].length-1;x++)
+   face([g[y][x],g[y][x+1],g[y+1][x+1],g[y+1][x]],accent,(x+y)%2===0);}
+ if(done(8)||done(9)){for(let i=0;i<14;i++){const a=DYN.t*1.2+i*.45,q=P(Math.sin(a)*.5,.3+Math.cos(a*1.3)*.7,Math.cos(a)*.35);
+  cx.fillStyle=i%3?'rgba(169,182,255,.55)':'rgba(143,214,180,.6)';cx.beginPath();cx.arc(W/2+q[0]*CUR_Z*60,H*.56-q[1]*CUR_Z*60,1.6*CUR_Z,0,7);cx.fill();}}
+ if(done(12)){const w=Math.sin(DYN.t*2)*.05*DYN.p.amp;face([[-.3,.3,0],[-.16,.1,0],[-.16-w,.55,0],[-.3-w,.6,0]],main,0);}
+ $('#hudAngle').textContent='360° · '+Math.round(getOrbit())+'° · '+({front:'正视',side:'侧视',iso:'45°',top:'顶视'}[cam]||'正视');
+ const mats=TD?.state?.['u-color']?1:0,tool=TD?.state?.['u-transform']?.tool??'move';
+ $('#hudStats').textContent='层 '+progress+'/15 · 素材 '+(progress*12+mats)+' · tris '+(progress*48)+' · '+
+   ({select:'选择',move:'移动',rotate:'旋转',scale:'缩放'}[tool]||tool)+' · '+(TD?.state?.['u-transform']?.space==='local'?'局部':'世界')+
+   ' · 动态'+(DYN.p.enabled?'开':'关')+' ω'+DYN.omega.toFixed(1);
+ drawBall();
+}
+function frame(now){
+ FRAME_DT=lastFrame?Math.min(Math.max((now-lastFrame)/1000,0),1/20):1/60;lastFrame=now;
+ fdStep(DYN,FRAME_DT,{angle:curAngle(),head:[0,1.36,0],torso:[0,.5,0]});
+ draw();requestAnimationFrame(frame);
+}
+drawTree();syncMode();syncWorkflow();renderUpKinds();bindWorkflow();fit();requestAnimationFrame(frame);
+</script></body></html>

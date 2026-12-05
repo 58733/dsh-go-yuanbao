@@ -1,14 +1,2 @@
-# Yuanbao fork assembly block.
-# This exact text is appended verbatim to the end of
-# runtime/bridge/dsh-go-bridge/cordis.patch.yml. No upstream line is edited.
-# Local-bundle development: point the four `name` values at the package paths
-# under packages/yuanbao-fork/plugins/. Once published to npm, keep the names.
-- insert:
-    - id: dshgo-fork-apps
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-apps/lib/index.js
-    - id: dshgo-fork-style
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-style/lib/index.js
-    - id: dshgo-fork-studio3d
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-studio3d/lib/index.js
-    - id: dshgo-fork-cloud
-      name: /opt/dsh-go/dsh-go-bridge/fork-plugins/dshgo-fork-cloud/lib/index.js
+# 作废：本轮改为源码级内嵌，不再以插件包形式装配。
+# 见 app/lib/ui/features/fork/ 与 runtime/bridge/dsh-go-bridge/fork-native/

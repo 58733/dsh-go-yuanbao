@@ -38,6 +38,7 @@ import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../web/web_target.dart';
 import '../workspace/workspaces_page.dart';
+import 'fork/fork_features.dart' show forkSections;
 import 'feature_widgets.dart' show openSessionInChat;
 import 'jobs_page.dart';
 import 'permission_page.dart';
@@ -416,6 +417,8 @@ final featureSections = <FeatureSection>[
       native: (_) => const RemoteScreen(),
     ),
   ], id: settingsFeatureSection),
+  // Yuanbao fork: 源码级内嵌的增量分组（非插件）。官方条目一字未动。
+  ...forkSections,
 ];
 
 /// [featureSections] with HarmonyOS's own page where 手机操控 isn't there

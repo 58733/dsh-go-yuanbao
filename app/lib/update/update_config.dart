@@ -17,7 +17,9 @@
 library;
 
 /// GitHub repository the releases live in.
-const updateRepo = 'ccch1mneyyy/dsh-go';
+// Yuanbao fork: 官方那个「检查更新」按钮原样不动，只把它的检查源换到
+// 二创发布仓库。绝不拉回官方版本（原官方自托管 feed/mirror 在下方默认禁用）。
+const updateRepo = '58733/dsh-go-yuanbao';
 
 /// `releases/latest` of the REST API: tag, notes, assets with sizes and
 /// SHA-256 digests. Unauthenticated: 60 requests per hour per IP.
@@ -141,7 +143,9 @@ const publicMirrors = [
 ];
 
 const _unset = '\u0000';
-const _mirrorDefine = String.fromEnvironment('DSH_UPDATE_MIRROR', defaultValue: updateDownloadOrigin);
+// 二创仓库没有官方自托管镜像/feed；默认置空，避免官方 feed 的版本号
+// 压过二创 release，把用户"更新"回官方包。仍可用 dart-define 覆盖。
+const _mirrorDefine = String.fromEnvironment('DSH_UPDATE_MIRROR', defaultValue: '');
 const _feedDefine = String.fromEnvironment('DSH_UPDATE_FEED', defaultValue: _unset);
 const _mirrorsDefine = String.fromEnvironment('DSH_UPDATE_MIRRORS', defaultValue: _unset);
 const _betaTokenDefine = String.fromEnvironment('DSH_BETA_CHANNEL_TOKEN');

@@ -178,8 +178,9 @@ jobs:
           echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           echo "RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      # The sandbox cannot reach GitHub's blob log store, so on failure the
-      # tail of the build log is posted where it can be read through the API.
+      # The sandbox cannot reach GitHub's blob log store and forks have Issues
+      # disabled, so on failure the tail is written to a scratch branch and
+      # read back through the Contents API.
       - name: Publish build log on failure
         if: failure()
         env:
@@ -188,10 +189,18 @@ jobs:
           set -euo pipefail
           log="$RUNNER_TEMP/build-apk.log"
           [ -f "$log" ] || exit 0
-          tail -c 14000 "$log" > "$RUNNER_TEMP/build-apk-tail.txt"
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "CI auto-log: run $GITHUB_RUN_NUMBER" \
-            --body-file "$RUNNER_TEMP/build-apk-tail.txt" || true
+          tail -c 20000 "$log" > "$RUNNER_TEMP/build-apk-tail.txt"
+          branch=ci-log
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$branch" -f "sha=$GITHUB_SHA" >/dev/null 2>&1 || \
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" \
+            -f "sha=$GITHUB_SHA" -F force=true >/dev/null
+          b64=$(base64 -w0 "$RUNNER_TEMP/build-apk-tail.txt")
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/contents/ci-build-log.txt?ref=$branch" --jq .sha 2>/dev/null || true)
+          args=(-f "message=CI failure log run $GITHUB_RUN_NUMBER" -f "content=$b64" -f "branch=$branch")
+          [ -n "$existing" ] && args+=(-f "sha=$existing")
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/ci-build-log.txt" "${args[@]}" >/dev/null
+          echo "Log written to $branch/ci-build-log.txt"
 
       - name: Remove the signing key
         if: always()

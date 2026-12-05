@@ -61,14 +61,19 @@ jobs:
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/00-yuanbao-mirrors.gradle" <<'GROOVY'
           def MIRRORS = [
+            // Flutter engine artifacts (io.flutter:arm64_v8a_release) live here,
+            // not on Maven Central. Keep it first so Gradle never falls through.
+            'https://storage.googleapis.com/download.flutter.io',
             'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/',
             'https://maven.aliyun.com/repository/public',
             'https://maven.aliyun.com/repository/gradle-plugin',
             'https://maven.aliyun.com/repository/google',
             'https://maven.aliyun.com/repository/central',
-            'https://repo1.maven.org/maven2/',
           ]
-          def BLOCK = ['repo.maven.apache.org', 'plugins.gradle.org']
+          // Any of these answering 429 poisons the whole resolution: Gradle
+          // disables the repository and every later artifact fails with it.
+          // Never let Gradle touch an official Maven endpoint on shared CI IPs.
+          def BLOCK = ['repo.maven.apache.org', 'plugins.gradle.org', 'repo1.maven.org']
           def uOf = { r ->
             try { return r.hasProperty('url') ? r.url.toString() : '' }
             catch (ignored) { return '' }

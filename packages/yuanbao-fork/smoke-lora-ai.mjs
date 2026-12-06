@@ -17,6 +17,7 @@ process.env.DSH_LORA_STORE = store;
 process.env.DSH_WORKSPACE = ws;
 process.env.DSH_HOME = home;
 process.env.DSH_MEDIA_ENDPOINT = 'https://mock.image.local/v1/images';
+process.env.DSH_MEDIA_KEY = 'mock-test-key';
 process.env.DSH_MEDIA_LORAS = '1';
 
 let pass = 0, fail = 0;
@@ -226,8 +227,8 @@ check(Array.isArray(st.aiSteps) && st.aiSteps.length >= 5, 'state 带最近 AI �
 check(st.aiSteps.some(x => x.type === 'recognize.done'), '步骤里有识别完成');
 check(st.mounted.some(x => x.recognition?.ok), '挂载条目带真识别率，页面重连能补齐');
 check(library.aiSteps().steps.length >= 5, '独立 ai-steps 路由也能读到');
-check(ai.schema().tools.length === 13, 'AI 端工具清单 13 项（含 lora.env / lora.engine）', ai.schema().tools.map(t => t.name).join(', '));
-check(ai.status().tools === 13, 'status 如实回报工具数');
+check(ai.schema().tools.length === 17, 'AI 端工具清单 17 项（含 lora.env / lora.engine）', ai.schema().tools.map(t => t.name).join(', '));
+check(ai.status().tools === 17, 'status 如实回报工具数');
 
 globalThis.fetch = realFetch;
 rmSync(tmp, { recursive: true, force: true });

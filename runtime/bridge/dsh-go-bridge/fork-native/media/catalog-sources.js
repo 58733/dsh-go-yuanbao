@@ -14,8 +14,21 @@
 //  - local-import: 工作区内已存在的 .safetensors，走同一个真识别器。
 
 const TIMEOUT_MS = 12000;
-const HF = 'https://huggingface.co';
-const CIVITAI = 'https://civitai.com/api/v1';
+// 引擎跑在手机的 proot 命名空间里，huggingface.co / civitai.com 在国内直连基本不通。
+// 默认走国内可达镜像；仍允许运行环境用 DSH_HF_ENDPOINT / DSH_CIVITAI_ENDPOINT
+// 或 DSH_LORA_INDEX_REPOS 注入开源清单仓库。源地址不写死在页面里，也不进 APK。
+function endpointOf(name, fallback) {
+  const v = (process.env[name] || '').trim().replace(/\/+$/, '');
+  return v || fallback;
+}
+export const HF = () => endpointOf('DSH_HF_ENDPOINT', 'https://hf-mirror.com');
+export const CIVITAI = () => endpointOf('DSH_CIVITAI_ENDPOINT', 'https://civitai.com/api/v1');
+export function sourceEndpoints() {
+  return { hf: HF(), civitai: CIVITAI(),
+    indexRepos: injectedIndexRepos().length,
+    timeoutMs: TIMEOUT_MS,
+    note: '默认国内镜像；可用 DSH_HF_ENDPOINT / DSH_CIVITAI_ENDPOINT / DSH_LORA_INDEX_REPOS 覆盖' };
+}
 
 // 开放许可白名单：「谁传就可以用」。不在里面的可浏览、不可自动挂载。
 const OPEN_LICENSES = new Set([
@@ -92,19 +105,19 @@ function candidate(extra) {
 // ---------------- 1. Hugging Face Hub 搜索 ----------------
 async function hfSearch(src, item) {
   const q = encodeURIComponent(src.q || (item?.slug ?? '').replace(/-/g, ' ') + ' lora');
-  const list = await getJson(`${HF}/api/models?search=${q}&sort=downloads&direction=-1&limit=4`);
+  const list = await getJson(`${HF()}/api/models?search=${q}&sort=downloads&direction=-1&limit=4`);
   if (!Array.isArray(list) || !list.length) throw new Error('HF 无匹配仓库');
   for (const m of list.slice(0, 3)) {
     const repo = m.id || m.modelId;
     if (!repo) continue;
-    const info = await getJson(`${HF}/api/models/${encodeURIComponent(repo)}`);
+    const info = await getJson(`${HF()}/api/models/${encodeURIComponent(repo)}`);
     const files = (info.siblings || []).map(s => s.rfilename).filter(n => /\.safetensors$/i.test(n));
     if (!files.length) continue;
     const tags = info.tags || [];
     const lic = tags.find(t => /^license:/i.test(t))?.slice(8) || info.cardData?.license || null;
     return candidate({
       sourceId: 'hf', repo, file: files[0],
-      url: `${HF}/${repo}/resolve/main/${encodeURIComponent(files[0])}?download=true`,
+      url: `${HF()}/${repo}/resolve/main/${encodeURIComponent(files[0])}?download=true`,
       license: lic, trigger: item?.trigger ?? null, base: item?.base ?? null,
       title: repo, downloadCount: m.downloads ?? null, likes: m.likes ?? null,
     });
@@ -122,7 +135,7 @@ async function hfIndex(src, item) {
   const key = repo + '/' + path;
   let rows = INDEX_CACHE.get(key);
   if (!rows) {
-    const u = `${HF}/${repo}/resolve/main/${path}`;
+    const u = `${HF()}/${repo}/resolve/main/${path}`;
     rows = await getJson(u);
     INDEX_CACHE.set(key, rows);
   }
@@ -137,14 +150,14 @@ async function hfIndex(src, item) {
   if (!hit?.repo) throw new Error('开源清单里没有严格匹配条目（不回退到任意 anime 条目）');
   let file = hit.weights || null;
   if (!file) {
-    const info = await getJson(`${HF}/api/models/${encodeURIComponent(hit.repo)}`);
+    const info = await getJson(`${HF()}/api/models/${encodeURIComponent(hit.repo)}`);
     file = (info.siblings || []).map(s => s.rfilename).find(n => /\.safetensors$/i.test(n));
   }
   if (!file) throw new Error('清单条目的仓库里找不到权重文件');
   const tw = String(hit.trigger_word ?? '').replace(/^[\s,]+/, '').trim();
   return candidate({
     sourceId: 'hf-index', repo: hit.repo, file,
-    url: `${HF}/${hit.repo}/resolve/main/${encodeURIComponent(file)}?download=true`,
+    url: `${HF()}/${hit.repo}/resolve/main/${encodeURIComponent(file)}?download=true`,
     license: 'openrail-m', trigger: tw || item?.trigger || null,
     base: item?.base ?? null, title: hit.title ?? hit.repo,
   });
@@ -153,7 +166,7 @@ async function hfIndex(src, item) {
 // ---------------- 3. Civitai 公开 LoRA ----------------
 async function civitai(src, item) {
   const q = encodeURIComponent(src.q || (item?.name ?? item?.slug ?? '') + ' lora');
-  const data = await getJson(`${CIVITAI}/models?types=LORA&query=${q}&limit=5&sort=Most%20Downloaded`);
+  const data = await getJson(`${CIVITAI()}/models?types=LORA&query=${q}&limit=5&sort=Most%20Downloaded`);
   const models = Array.isArray(data?.items) ? data.items : [];
   if (!models.length) throw new Error('Civitai 无匹配 LoRA');
   for (const m of models) {
@@ -255,10 +268,13 @@ export async function searchOnline(q, base, limit = 12) {
 export async function probeSources() {
   const out = [];
   const checks = [
-    ['hf', `${HF}/api/models?search=anime%20lora&limit=1`],
-    ['hf-index', `${HF}/Ckjdjdjf/flux-lora-the-explorer/resolve/main/loras.json`],
-    ['civitai', `${CIVITAI}/models?types=LORA&limit=1`],
+    ['hf', `${HF()}/api/models?search=anime%20lora&limit=1`],
+    ['hf-index', `${HF()}/Ckjdjdjf/flux-lora-the-explorer/resolve/main/loras.json`],
+    ['civitai', `${CIVITAI()}/models?types=LORA&limit=1`],
+    // 国内镜像与开源清单仓库都是真实可达候选，任何一个通就能下，不必等被墙的域名。
+    ['hf-mirror-file', `${HF()}/api/models?limit=1`],
   ];
+  const endpoints = { hf: HF(), civitai: CIVITAI() };
   // 并发探测：手机离线时最多等一个超时（12s），不是 3 个串行 36s。
   const results = await Promise.all(checks.map(async ([id, url]) => {
     try { await getJson(url); return { id, available: true }; }
@@ -269,15 +285,15 @@ export async function probeSources() {
     reason: injectedIndexRepos().length ? null : '未注入 DSH_LORA_INDEX_REPOS' });
   out.push({ id: 'local-import', available: true });
   out.push({ id: 'dsh-panel', available: true });
-  return { ok: true, sources: out, probedAt: new Date().toISOString(),
-    note: '探测由引擎侧发起；手机离线或平台限流时会显示不可用，下载自动尝试下一个源' };
+  return { ok: true, sources: out, endpoints, probedAt: new Date().toISOString(),
+    note: '默认走国内可达镜像；某个源不可达时自动试下一个，全部不可达就如实显示「源不可达」并提示用手机导入' };
 }
 
 /** Civitai by-hash：本机导入的权重反查平台元数据（不下载权重）。 */
 export async function lookupByHash(sha256) {
   if (!/^[a-f0-9]{64}$/i.test(String(sha256 || ''))) return { ok: false, code: 'bad-hash' };
   try {
-    const v = await getJson(`${CIVITAI}/model-versions/by-hash/${sha256}`);
+    const v = await getJson(`${CIVITAI()}/model-versions/by-hash/${sha256}`);
     return { ok: true, name: v.model?.name ?? v.name, base: v.baseModel, trigger: (v.trainedWords || []).join(', '),
       versionId: v.id, note: '只反查元数据，不下载权重' };
   } catch (e) { return { ok: false, code: 'not-found', text: String(e?.message ?? e).slice(0, 90) }; }

@@ -958,7 +958,9 @@ const loraHtml = read(join(FORK, 'web', 'lora.html'));
 const genHtml = read(join(FORK, 'web', 'generate.html'));
 check(loraHtml.includes('new EventSource(') && genHtml.includes('new EventSource('), '两个页面都接实时事件流');
 check(loraHtml.includes('download.progress') && loraHtml.includes('recognize.done'), '下载进度与识别结果实时可见');
-check(loraHtml.includes('固定到对话') && genHtml.includes('对话指令'), '固定到对话 + 可直接粘进对话的指令');
+check(loraHtml.includes('固定到对话') && !genHtml.includes('对话指令')
+  && genHtml.includes('id="aiGenBtn"') && genHtml.includes('id="cfgSaveBtn"'),
+  '删掉没注册的 /image 咒语，换成真「交给 AI 出图」+ 出图服务配置');
 check(genHtml.includes('/dsh-go/fork/media/api/asset?name='), '生成结果在软件内同源预览，不转发不外链');
 check(genHtml.includes('loras-unsupported') === false || genHtml.includes('不会假装'), '生成页不会把失败包装成成功');
 const dartF = join(ROOT, 'app/lib/ui/features/fork');
@@ -980,8 +982,8 @@ for (const [p, s] of [[join(FORK, 'web', 'lora.html'), loraHtml], [join(FORK, 'w
   }
 }
 check(deadButtons.length === 0, '风格库 / 生成页每个按钮都有响应（无死按钮）', deadButtons.join(', '));
-check(idx2.includes('if (!st.pinned') && idx2.includes('/风格\\s*=/'),
-  '「固定到对话」是真开关：控制对话入口，显式带风格=的指令也放行');
+check(!idx2.includes('if (!st.pinned && !hasStyles') && idx2.includes('if (!clean) return'),
+  '对话 /image 不再被「没选风格 / 没固定」挡在门外：只要求一句非空指示词');
 check(idx2.includes('generator.snapshot().jobs') && gen.includes('function snapshot()'),
   'SSE 重连立即补齐进行中的下载与最近任务，反应不会丢');
 check(read(join(FORK, 'web', 'generate.html')).includes('setInterval(poll,4000)'),
@@ -1053,7 +1055,10 @@ check(recSrc.includes('magic bytes') || recSrc.includes('不是受支持的图�
   '风格视图按 magic bytes + 尺寸真识别，坏图/错误页被拒');
 check(recSrc.includes('makeSamplePng'), '提供本地最小合法 PNG，便于真闭环自检');
 const aiSrc = read(mAi);
-check((aiSrc.match(/name: 'lora\./g) || []).length === 13, 'AI 端 13 个专属工具（含 lora.env / lora.engine）', (aiSrc.match(/name: 'lora\./g) || []).length + ' 个');
+check((aiSrc.match(/name: 'lora\./g) || []).length === 15
+  && aiSrc.includes("name: 'media.generate'") && aiSrc.includes("name: 'media.config'"),
+  'AI 端 17 个实体工具（15 个 lora.* + 2 个 media.*，含手机导入与真出图）',
+  (aiSrc.match(/name: '(?:lora|media)\./g) || []).length + ' 个');
 check(aiSrc.includes("'/lora/api/fetch'") && aiSrc.includes('async function call('),
   'lora.fetch 走真等待路由，工具调用是 async');
 check(aiSrc.includes("emit?.('ai.tool'") && aiSrc.includes('queueDir'),
@@ -1085,8 +1090,11 @@ check(idx3.includes('createLoraAiTool') && idx3.includes('loraAi.register(ctx)')
   && idx3.includes('loraAi.installSkill()'), 'AI 工具在引擎启动时真注册 + 真装技能');
 check(idx3.includes('aiSteps: snap.aiSteps') && idx3.includes('views: snap.views'),
   'SSE hello 补齐 AI 步骤 / 风格视图 / 识别率摘要');
-check(idx3.includes('const hasStyles') && idx3.includes('!st.pinned && !hasStyles'),
-  '对话里挂了风格后，纯指示词就能出图，不强制开关');
+// 这里检的是 index.js 注入给模型的 systemPrompt 教学文本，
+// "name: 'media.generate'" 是 lora-ai-tool.js 里的字段，别在 index.js 里找。
+check(idx3.includes('media.generate') && idx3.includes('lora.phoneFiles')
+  && idx3.includes('17 个实体工具') && !idx3.includes('!st.pinned && !hasStyles'),
+  'AI 教学改成 17 个真工具：直接 media.generate 出图、外网断了走手机导入');
 const lora3 = read(join(FORK, 'web', 'lora.html'));
 check(lora3.includes('AI 实时动态') && lora3.includes('renderAi('),
   '用户端有 AI 实时动态面板，不是只在后台跑');
@@ -1148,8 +1156,8 @@ check(envLoraSrc.includes("if(d.type==='environment')") && envLoraSrc.includes('
 check(envLoraSrc.includes("envrow'+(l.ok?'':' bad')") && envLoraSrc.includes('loadEnv()'),
   '未闭环项用警示色，页面加载自动读一次');
 const envSkillSrc = read(join(FORK, 'skills', 'lora', 'SKILL.md'));
-check(envSkillSrc.includes('13 个实体工具') && envSkillSrc.includes('lora.env'),
-  'SKILL.md 写明 13 个工具并要求先查环境');
+check(envSkillSrc.includes('17 个实体工具') && envSkillSrc.includes('lora.env'),
+  'SKILL.md 写明 17 个工具并要求先查环境');
 check(envSkillSrc.includes('严禁') && envSkillSrc.includes('本机部署'),
   '明确禁止 AI 凭印象说「本机部署不支持」');
 // 二创更新页：复用官方同款 + 真检测 + App 内下载
@@ -1213,7 +1221,7 @@ check(eq_genHtml.includes('云端可引用') && eq_genHtml.includes('仅本机')
   '选中风格的引用状态是真数据，用户一眼看到');
 const eq_skillSrc2 = read(join(FORK, 'skills', 'lora', 'SKILL.md'));
 check(eq_skillSrc2.includes('sdcpp-local') && eq_skillSrc2.includes('fal-flux-lora')
-  && eq_skillSrc2.includes('13 个实体工具'),
+  && eq_skillSrc2.includes('17 个实体工具'),
   'SKILL.md 教 AI 用哪个引擎、怎么如实回答能不能出图');
 const eq_idxSrc2 = read(join(FORK, 'index.js'));
 check(eq_idxSrc2.includes("'/media/api/engines'") && eq_idxSrc2.includes('generator.probeEngines?.()'),
@@ -1258,6 +1266,38 @@ check(/本机 stable-diffusion\.cpp：本地 \.safetensors 真生效/.test(engOu
   && /请求体真带结构化 lora 字段/.test(engOut)
   && /Authorization: Key 头真实按文档发送/.test(engOut),
   '检测确实覆盖了两条真 LoRA 生效路径，不是只测了基础出图');
+
+function pagesForMobile() {
+  return ['cloud.html', 'continuous.html', 'generate.html', 'lora.html',
+    'space3d.html', 'studio3d.html', 'style.html'];
+}
+// ---- 手机端修复：缝隙布局 / 死按钮 / 手机导入 / 出图配置 / 复制降级 / 覆盖安装 ----
+const mobileCss = read(join(FORK, 'web', 'generate.html'));
+const mobileBlocks = pagesForMobile().map(f => {
+  const m = read(join(FORK, 'web', f)).match(/<style data-fork-mobile>([\s\S]*?)<\/style>/);
+  return m ? m[1] : '';
+});
+check(mobileBlocks.every(Boolean) && new Set(mobileBlocks).size === 1,
+  '7 个内置页共用同一份手机流式布局修复，UI 不分裂');
+check(mobileCss.includes('document.execCommand') && mobileCss.includes('id="cfgSaveBtn"'),
+  '复制真降级 + 出图服务可在本机配置，不再有「点了没反应」的功能');
+check(read(join(FORK, 'index.js')).includes("if (r.post && req.method === 'POST')"),
+  '出图配置走 POST 请求体，Key 不进 URL');
+check(read(join(FORK, 'media', 'config.js')).includes('key-required'),
+  '缺 Key 的通用端点被拒绝，不画「可用」假绿灯');
+check(read(join(FORK, 'media', 'lora-library.js')).includes('function importPhone'),
+  '外网全断时手机公共存储导入是真实链路');
+check(read(join(ROOT, '.github/workflows/fork-release.yml')).includes('RELEASE_KEYSTORE_B64'),
+  'CI 支持仓库固定 keystore：下一版起签名固定，可 App 内覆盖安装');
+let mobOut = '';
+try {
+  mobOut = execFileSync(process.execPath, [join(ROOT, 'packages/yuanbao-fork/smoke-mobile-fixes.mjs')],
+    { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e) { mobOut = String(e.stdout || '') + String(e.stderr || ''); }
+const mobN = (mobOut.match(/=== 手机端修复冒烟结果：(\d+) PASS \/ (\d+) FAIL ===/) || []);
+check(mobN.length === 3 && mobN[2] === '0',
+  '手机端修复真闭环：布局 / 按钮接线 / 配置落盘 / 手机导入 / 防穿越 / 固定签名',
+  mobN.length === 3 ? `${mobN[1]} PASS / ${mobN[2]} FAIL` : '冒烟未返回结果');
 
 console.log(`\n=== 全量最终：${pass} PASS / ${fail} FAIL ===`);
 process.exit(fail ? 1 : 0);

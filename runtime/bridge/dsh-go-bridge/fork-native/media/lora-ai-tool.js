@@ -33,6 +33,12 @@ export const TOOLS = Object.freeze([
   // 按真实返回回答，不许凭印象说「本地不行」，也不许假装全部可用。
   { name: 'lora.env',         route: '/lora/api/environment',  desc: '查真实环境：本机目录 / AI 工具通路 / 挂载状态 / 出图引擎 / 调用连接', params: [] },
   { name: 'lora.engine',      route: '/media/api/engines',     desc: '查出图引擎：哪个可用、是否支持 LoRA、本机 sd-server 是否可达', params: [] },
+  // 外网全断时的完整闭环：手机公共存储 -> 工作区 -> 真识别 -> 挂载。
+  { name: 'lora.phoneFiles',  route: '/lora/api/phone-files',  desc: '扫描手机「下载」目录里的 .safetensors（引擎侧真读，不弹系统选文件窗口）', params: [] },
+  { name: 'lora.phoneImport', route: '/lora/api/phone-import', desc: '把扫描到的手机文件拷进工作区，走同一套真识别 + 许可门 + 质量门并挂载', params: ['path','name','base','kind','weight'] },
+  // 出图：不再是「给一段咒语」，而是直接调用真实引擎，结果落工作区并推 SSE。
+  { name: 'media.generate',   route: '/media/api/generate',    desc: '用当前已挂载风格 + 指示词真出图；没配置服务会明确拒绝，不假装成功', params: ['prompt','promptOnly'] },
+  { name: 'media.config',     route: '/media/api/config',      desc: '读出图服务是否已配置（只读，不回显 Key）', params: [] },
 ]);
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));
 
@@ -76,6 +82,11 @@ export function createLoraAiTool({ ctx, invoke, emit }) {
       ? (r.text || `已把 ${id} 下载到本机并识别通过`)
       : `下载 ${id} 失败：${r?.text || r?.code || '未知原因'}`;
     if (t.name === 'lora.import') return r?.ok ? (r.text || `已把 ${id} 存进风格库`) : `导入失败：${r?.text || r?.code}`;
+    if (t.name === 'lora.phoneFiles') return `手机目录扫到 ${r?.files?.length ?? 0} 个权重文件${r?.reason ? ' · ' + r.reason : ''}`;
+    if (t.name === 'lora.phoneImport') return r?.ok ? (r.text || `已从手机导入 ${id} 并识别通过`) : `手机导入失败：${r?.text || r?.code}`;
+    if (t.name === 'media.generate') return r?.ok
+      ? `已发起出图 ${r?.rid || ''} · ${r?.engineLabel || ''}` : `出图未发起：${r?.text || r?.code}`;
+    if (t.name === 'media.config') return r?.configured ? '出图服务已配置' : '未配置出图服务';
     if (t.name === 'lora.annotate') return r?.ok ? (r.text || `已更新 ${id} 的风格视图`) : `备注失败：${r?.text || r?.code}`;
     if (t.name === 'lora.use') return r?.ok ? `已挂载 ${id} 到本次生成` : `挂载失败：${r?.text || r?.code}`;
     if (t.name === 'lora.clear') return `已清空当前选择（${(r?.cleared || []).length} 个），旧风格不会残留`;

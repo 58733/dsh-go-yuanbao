@@ -1,9 +1,10 @@
 // 免费 LoRA 风格库：多源解析 → 许可门 → 真识别 → 质量门 → 挂载 → 多选 → 固定到对话。
 // 颜色 / 画风就是 LoRA 权重本身，不是提示词标签；目录是索引，权重按需从公开平台取。
 // 不训练、不练习、不攒偏好数据；存储目录由运行环境注入，不让用户手填 endpoint / bucket / 凭据。
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, rmSync, renameSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, rmSync, renameSync, copyFileSync,
+  readdirSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, basename, resolve as resolvePath, isAbsolute } from 'node:path';
+import { join, basename, dirname, resolve as resolvePath, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { identifyFile } from './safetensors.js';
 import { recognitionOf, identifyImage } from './recognition.js';
@@ -234,6 +235,95 @@ export function createLibrary({ emit }) {
   async function lookup(q) { return lookupByHash(q.get('sha256')); }
 
   /** AI / 用户自行上传：工作区相对路径 → 同一个真识别器 → 质量门 → 挂载。 */
+  // ---- 手机导入：proot 把 /sdcard 绑定到手机公共存储，引擎侧能直接读。
+  // 不弹系统选文件窗口、不走外网、不依赖 AI 有没有文件工具。
+  const PHONE_DIRS = [
+    '/sdcard/Download', '/storage/emulated/0/Download',
+    '/sdcard/Documents', '/storage/emulated/0/Documents',
+    '/sdcard', '/storage/emulated/0',
+  ];
+  function phoneRoots() {
+    const extra = String(process.env.DSH_PHONE_DIRS || '').split(',').map(x => x.trim()).filter(Boolean);
+    return [...new Set([...extra, ...PHONE_DIRS])];
+  }
+  function phoneFiles() {
+    const files = [], seen = new Set();
+    for (const root of phoneRoots()) {
+      if (!existsSync(root)) continue;
+      let names = [];
+      try { names = readdirSync(root, { withFileTypes: true }); } catch { continue; }
+      for (const d of names) {
+        if (!d.isFile() || !/\.safetensors$/i.test(d.name)) continue;
+        // 二级目录也扫一层（浏览器常下到 Download/xxx/ 里）
+        const p = join(root, d.name);
+        if (seen.has(p)) continue;
+        seen.add(p);
+        let bytes = 0;
+        try { bytes = statSync(p).size; } catch { continue; }
+        if (bytes < 4096) continue;   // 错误页 / 未下完，不列出来骗人
+        files.push({ name: d.name, path: p, dir: root, bytes,
+          mb: +(bytes / 1048576).toFixed(1) });
+        if (files.length >= 60) break;
+      }
+      // 一层子目录
+      for (const d of names) {
+        if (!d.isDirectory() || files.length >= 60) continue;
+        const sub = join(root, d.name);
+        let inner = [];
+        try { inner = readdirSync(sub, { withFileTypes: true }); } catch { continue; }
+        for (const f of inner) {
+          if (!f.isFile() || !/\.safetensors$/i.test(f.name)) continue;
+          const fp = join(sub, f.name);
+          if (seen.has(fp)) continue;
+          seen.add(fp);
+          let bytes = 0;
+          try { bytes = statSync(fp).size; } catch { continue; }
+          if (bytes < 4096) continue;
+          files.push({ name: f.name, path: fp, dir: sub, bytes,
+            mb: +(bytes / 1048576).toFixed(1) });
+          if (files.length >= 60) break;
+        }
+      }
+      if (files.length >= 60) break;
+    }
+    return { ok: true, files, roots: phoneRoots().filter(existsSync),
+      reason: files.length ? null : '手机公共存储里没找到 .safetensors；用浏览器下好一个放进「下载」目录，再点重新扫描' };
+  }
+  /** 只允许导入 phoneFiles() 列出来的绝对路径，防目录穿越。 */
+  function importPhone(q) {
+    const src = String(q.get('path') || '').trim();
+    if (!src || !isAbsolute(src)) return { ok: false, code: 'bad-path', text: '只收扫描结果里的绝对路径' };
+    if (!/\.safetensors$/i.test(src)) return { ok: false, code: 'bad-format', text: '只收 .safetensors' };
+    let real = '';
+    try { real = realpathSync(src); } catch { return { ok: false, code: 'not-found', text: '文件不存在或已被移走' }; }
+    const allowed = phoneRoots().some(root => {
+      if (!existsSync(root)) return false;
+      let r = root; try { r = realpathSync(root); } catch { /* 用原路径 */ }
+      return real === r || real.startsWith(r.endsWith(sep) ? r : r + sep);
+    });
+    if (!allowed) return { ok: false, code: 'outside-phone', text: '路径不在手机公共存储白名单内，已拒绝' };
+    // 拷进工作区相对路径，再走与手动上传完全相同的真识别/许可/质量门。
+    const dest = join(workspace(), 'loras');
+    mkdirSync(dest, { recursive: true });
+    const name = basename(real).replace(/[^A-Za-z0-9._-]/g, '_');
+    const out = join(dest, name);
+    try { copyFileSync(real, out); } catch (e) {
+      return { ok: false, code: 'copy-failed', text: '拷进工作区失败：' + String(e?.message ?? e) };
+    }
+    const local = new URLSearchParams();
+    local.set('path', 'loras/' + name);
+    local.set('name', String(q.get('name') || name.replace(/\.safetensors$/i, '')).slice(0, 60));
+    local.set('base', String(q.get('base') || 'flux'));
+    local.set('kind', String(q.get('kind') || 'style'));
+    local.set('weight', String(q.get('weight') || '0.7'));
+    const r = importLocal(local);
+    if (r.ok) {
+      pushAiLog('phone.import', '从手机目录导入 ' + name + ' 并识别通过', { id: r.id });
+      emit('phone.import', { id: r.id, name, text: '从手机下载目录导入成功' });
+    }
+    return r;
+  }
+
   function importLocal(q) {
     const src = String(q.get('path') || '').trim();
     const name = String(q.get('name') || '').trim() || basename(src).replace(/\.safetensors$/i, '');
@@ -505,7 +595,7 @@ export function createLibrary({ emit }) {
       imported: !!x.imported,
     }));
   }
-  return { state, catalog, setTier, sources, online, probe, lookup, importLocal,
+  return { state, catalog, setTier, sources, online, probe, lookup, importLocal, phoneFiles, importPhone,
     download, downloadAndWait, remove, select, scale, pin, instruction, active,
     annotate, viewAsset, aiSteps, mounted: () => loadState().mounted };
 }

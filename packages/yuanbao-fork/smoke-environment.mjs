@@ -107,6 +107,7 @@ check(envSignature(e1) === envSignature(envNow()), '状态没变时签名一致�
 
 console.log('=== 3. 注入端点后，第四层才真闭环 ===');
 process.env.DSH_MEDIA_ENDPOINT = 'https://mock.image.local/v1/images';
+process.env.DSH_MEDIA_KEY = 'mock-test-key';
 process.env.DSH_MEDIA_LORAS = '1';
 const e2 = envNow();
 check(e2.caps.endpoint === true && e2.caps.loras === true, '端点真注入被读到');
@@ -124,8 +125,8 @@ const envTool = await ai.call('lora.env', {});
 check(envTool.ok && envTool.result?.ok === true, 'AI 调 lora.env 能拿到环境');
 check(envTool.result?.layers?.length === 4 && !!envTool.result?.summary,
   'AI 拿到四层结论与可直接用的真话', envTool.summary?.slice(0, 70));
-check(ai.schema().tools.length === 13 && ai.status().tools === 13,
-  'AI 端 13 个工具（含 lora.env / lora.engine）', ai.schema().tools.map(t => t.name).join(', '));
+check(ai.schema().tools.length === 17 && ai.status().tools === 17,
+  'AI 端 17 个工具（含 lora.env / lora.engine）', ai.schema().tools.map(t => t.name).join(', '));
 
 console.log('=== 5. 目录不可写时如实报失败，不硬撑 ===');
 // 用一个已存在的普通文件冒充目录：mkdirSync 会立刻 ENOTDIR 失败，

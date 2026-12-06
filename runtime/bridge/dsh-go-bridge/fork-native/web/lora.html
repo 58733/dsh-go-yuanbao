@@ -213,7 +213,7 @@ pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
 .scrim.on{display:block}
 
 /* 简单页（云端 / 风格 / 连续输出 / 工作台）：官方列表卡片流 */
-.simple{height:100vh;height:100dvh;overflow-y:auto;padding:16px 16px 32px;
+.simple{height:100vh;height:100%;overflow-y:auto;padding:16px 16px 32px;
         background:var(--bg);-webkit-overflow-scrolling:touch}
 .simple .head{margin:0 0 4px;font-size:20px;font-weight:700}
 .simple .sub{color:var(--mut);font-size:11.5px;margin:0 0 16px}
@@ -264,7 +264,39 @@ body.pure .float{opacity:.88;backdrop-filter:blur(10px)}
 body.pure .hud{opacity:.9}
 body.pure #cv{width:100%}
 body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
-</style></head><body>
+</style>
+<style data-fork-mobile>
+/* 手机单列流式修复：整页只有一个滚动容器，内容完整可读，不再塞进 40dvh 小窗。
+   WebViewPage 会给 body 注入 padding-top/bottom（!important），所以 #app 不能用
+   100dvh（会再被推下去、底部裁掉）；用 height:100% 相对 body 内容盒恰好铺满。
+   媒体查询里的双列 / 1fr auto / max-height:40dvh 全部由这里覆盖。 */
+html,body{height:100%!important;max-width:100%!important;overflow-x:hidden!important}
+body[data-fork-form] #app{height:100%!important;min-height:0!important;width:100%!important;
+  max-width:100%!important;display:flex!important;flex-direction:column!important}
+body[data-fork-form] #main{display:flex!important;flex-direction:column!important;
+  flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:10px}
+body[data-fork-form] #left,body[data-fork-form] #right,body[data-fork-form] #side,
+body[data-fork-form] #grid{overflow:visible!important;max-height:none!important;min-height:0!important}
+body[data-fork-form] #left,body[data-fork-form] #right,body[data-fork-form] #side{
+  display:flex!important;flex-direction:column!important;gap:8px!important;flex:0 0 auto!important}
+body[data-fork-form] #grid{display:grid!important;
+  grid-template-columns:repeat(auto-fill,minmax(148px,1fr))!important;flex:0 0 auto!important}
+body[data-fork-form] #side{order:-1!important}
+body[data-fork-form] .srclist,body[data-fork-form] .log,body[data-fork-form] .mono{
+  max-height:none!important;overflow:visible!important}
+body[data-fork-form] .card,body[data-fork-form] .row,body[data-fork-form] .chips,
+body[data-fork-form] #top,body[data-fork-form] #filters,body[data-fork-form] #filters2,
+body[data-fork-form] #foot{max-width:100%!important}
+body[data-fork-form] .row{flex-wrap:wrap!important}
+body[data-fork-form] .row .btn{flex:1 1 44%!important;min-width:120px}
+body[data-fork-form] .btn,body[data-fork-form] button.btn{min-height:40px!important}
+body[data-fork-form] .tick{min-height:22px!important;height:22px!important}
+body[data-fork-form] .step{min-height:34px!important}
+body[data-fork-form] input[type=text],body[data-fork-form] textarea{min-height:40px!important}
+body[data-fork-form] .simple{height:100%!important;max-width:100%!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+</style>
+</head><body data-fork-form="1">
 <div id="app">
  <header id="top">
   <button id="backBtn" class="btn" aria-label="返回">‹ 返回</button>
@@ -295,8 +327,14 @@ body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
      <div class="m" id="scaleNote">强度 0.1–1.0 · 精度 0.1 · 点格子直接设值</div>
      <div class="row"><button id="clearBtn" class="btn">清空</button><button id="goBtn" class="btn acc">去生成 →</button></div>
    </div>
-   <div class="card"><div class="ch">对话指令预览</div><div id="instr" class="mono">选好风格后这里给出可直接粘进对话的指令</div>
-     <button id="copyBtn" class="btn">复制指令</button></div>
+   <div class="card"><div class="ch">从手机导入（不依赖外网）</div>
+     <div class="m">手机「下载」目录里的 .safetensors 会真列出来；点一下引擎自己拷进工作区、真识别、真挂载，你在这里实时看到每一步。外网全断也能用。</div>
+     <div class="row"><button id="phoneScanBtn" class="btn acc">扫描手机下载目录</button><button id="rescanBtn" class="btn">重新扫描</button></div>
+     <div id="phoneList" class="srclist"><span class="m">还没扫描；也可以点上面「AI 帮我下载」走公开源</span></div></div>
+   <div class="card"><div class="ch">出图服务</div>
+     <div id="cfgMini" class="m">读取中…</div>
+     <div class="row"><button id="toGenBtn" class="btn">去「生成图片」页配置 →</button></div>
+     <div class="m">选好风格后，只要写一个能出像素的图像服务，点生成就真带上这些权重；没配置会明确提示，不假装出图。</div></div>
    <div class="card"><div class="ch">接入的公开源 <span id="srcState">待检查</span></div>
      <div id="srcList" class="srclist"><span class="m">点「检查公开源」看可达性；目录本身离线可浏览</span></div></div>
    <div class="card"><div class="ch">在线候选（不自动挂载）</div><div id="onlineList" class="srclist"><span class="m">在线结果只列候选，下载仍要过许可门 + 真识别</span></div></div>
@@ -317,7 +355,7 @@ body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
  <footer id="foot"><span id="tip">勾风格 → 调强度 → 只写一句指示词；AI 可自己下载并存进本机，你实时看到每一步</span></footer>
 </div>
 <style>
-#app{height:100dvh;display:flex;flex-direction:column;padding:calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l));gap:7px;background:var(--bg)}
+#app{height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l));gap:7px;background:var(--bg)}
 #top{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .ttl{display:flex;flex-direction:column;flex:1;min-width:0}.ttl b{font-size:15px}.ttl span{font-size:11px;color:var(--mut)}
 .btn{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;color:var(--fg-2);font-size:12px;min-height:36px}
@@ -329,7 +367,7 @@ body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
 .chip.on{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
 #q,#onlineQ,#importPath{flex:1;min-width:130px}
 #main{flex:1;display:grid;grid-template-columns:1fr 300px;gap:8px;min-height:0}
-@media(max-width:720px){#main{grid-template-columns:1fr;grid-template-rows:1fr auto}#side{max-height:40dvh;overflow:auto}}
+@media(max-width:720px){#main{grid-template-columns:1fr}#side{max-height:none}}
 #grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:7px;align-content:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px;display:flex;flex-direction:column;gap:7px}
 .card .n{font-size:13px;font-weight:600;color:var(--fg)}
@@ -484,11 +522,11 @@ function renderSel(){
 async function setScale(id,a,v){let u='lora/api/scale?id='+encodeURIComponent(id)+'&a='+a;
  if(a==='set')u+='&v='+encodeURIComponent(v);
  const d=await api(u);if(!d.ok){log('强度调整被拒绝 '+(d.text||d.code));return;}
- scales[id]=d.scale;if(d.warning)log('提示：'+d.warning);renderSel();instr();}
+ scales[id]=d.scale;if(d.warning)log('提示：'+d.warning);renderSel();}
 async function load(){const c=await api('lora/api/catalog');all=c.items;window.__bases=c.bases;
  const s=await api('lora/api/state');mounted=s.mounted||[];sel=s.ids||[];scales=s.scales||{};pinned=!!s.pinned;
  window.__tiers=c.tiers||[];window.__sources=c.sources||[];
- el('pinBtn').textContent='固定到对话：'+(pinned?'开':'关');aiSteps=s.aiSteps||[];renderAi();renderChips();renderGrid();renderSel();instr();renderSources();loadEnv();
+ el('pinBtn').textContent='固定到对话：'+(pinned?'开':'关');aiSteps=s.aiSteps||[];renderAi();renderChips();renderGrid();renderSel();renderSources();loadEnv();loadCfgMini();
  const cap=await api('media/api/capabilities');el('tip').textContent=cap.endpoint?('图像服务端点：'+cap.label+(cap.loras?' · 支持按请求传 LoRA 强度':' · 不支持 loras，会明确提示')):'未检测到图像服务端点：目录 / 下载 / 识别 / 挂载 / 强度都可用；出图会明确提示，不会假装生效';}
 function renderSources(){
  const list=window.__sources||[];
@@ -541,7 +579,6 @@ async function aiFetch(){const v=visible();if(!v.length){log('当前筛选没有
   const st=await api('lora/api/state');mounted=st.mounted||mounted;sel=st.ids||sel;scales=st.scales||scales;
   renderGrid();renderSel();}
  catch(e){log('AI 工具调用失败 '+e.message);}}
-async function instr(){const d=await api('lora/api/instruction');el('instr').textContent=d.text||'—';}
 async function pin(){const d=await api('lora/api/pin?on='+(pinned?0:1));pinned=!!d.pinned;el('pinBtn').textContent='固定到对话：'+(pinned?'开':'关');log('固定到对话 → '+(pinned?'开':'关')+'（服务端自动带选中风格与强度，不依赖模型工具调用）');}
 async function probe(){el('srcState').textContent='检查中';
  try{const d=await api('lora/api/probe');srcInfo=d.sources||[];el('srcState').textContent=srcInfo.filter(x=>x.available).length+'/'+srcInfo.length+' 可达';renderSources();log('公开源探测完成');}
@@ -584,12 +621,14 @@ function events(){const es=new EventSource('/dsh-go/fork/lora/api/events?token='
   else if(d.type==='download.failed'){delete activeJobs[d.id];pushAi('下载失败 '+d.id+'：'+(d.text||d.code),'download.failed');renderGrid();}
   else if(d.type==='ai.tool'){pushAi(d.summary||d.tool,'ai.tool'+(d.ok?'':'.bad'));
    if(d.result&&d.result.view){const st=await api('lora/api/state');mounted=st.mounted||mounted;renderGrid();}
-   if(d.result&&d.result.ids){sel=d.result.ids;scales=d.result.scales||scales;renderSel();renderGrid();instr();}}
+   if(d.result&&d.result.ids){sel=d.result.ids;scales=d.result.scales||scales;renderSel();renderGrid();}}
   else if(d.type==='view.updated'){const st=await api('lora/api/state');mounted=st.mounted||mounted;
    pushAi(d.text||('风格视图已更新 '+d.id),'view.updated');renderGrid();}
   else if(d.type==='selection.changed'){sel=d.ids||sel;scales=d.scales||scales;
    if(d.cleared&&d.cleared.length)pushAi('已擦除 '+(d.cleared.join(', '))+(d.removeFiles?'（含本地文件）':'（文件留着复用）'),'selection.cleared');
-   if(d.warning)log('提示：'+d.warning);renderSel();renderGrid();instr();}
+   if(d.warning)log('提示：'+d.warning);renderSel();renderGrid();}
+  else if(d.type==='phone.import'){log('手机导入完成 · '+(d.text||d.name||''));await load();}
+  else if(d.type==='engine.changed'){await load();loadCfgMini();}
   else if(d.type==='gen.state'){log('生成 '+d.rid+' → '+d.state+(d.text?' · '+d.text:''));}
   else if(d.type==='gen.done'){log('生成完成 '+d.rid+' · '+(d.path||''));}
   else if(d.type==='gen.failed'){log('生成失败 '+d.rid+'：'+(d.text||d.code));}
@@ -604,9 +643,43 @@ el('viewClose').onclick=()=>el('viewModal').classList.remove('on');
 el('viewModal').onclick=e=>{if(e.target===el('viewModal'))el('viewModal').classList.remove('on');};
 el('onlineBtn').onclick=online;
 el('importBtn').onclick=doImport;
-el('clearBtn').onclick=async()=>{const d=await api('lora/api/select?clear=1');sel=d.ids||[];scales=d.scales||{};renderSel();renderGrid();instr();};
+el('clearBtn').onclick=async()=>{const d=await api('lora/api/select?clear=1');sel=d.ids||[];scales=d.scales||{};renderSel();renderGrid();};
 el('goBtn').onclick=()=>{location.href='/dsh-go/fork/generate'+(T?'?token='+encodeURIComponent(T):'');};
-el('copyBtn').onclick=async()=>{const t=el('instr').textContent;try{await navigator.clipboard.writeText(t);log('指令已复制');}catch(_){log('复制不可用，请长按下面的文本手动复制');}};
+// 手机导入：引擎侧扫描 /sdcard/Download（proot 绑定了手机公共存储），
+// 自绘列表选文件，绝不弹系统选文件窗口；选中后走同一套许可门 + 真识别 + 质量门。
+let phoneCache=[];
+function renderPhone(list,reason){
+  phoneCache=list||[];
+  const box=el('phoneList');
+  if(!phoneCache.length){box.innerHTML='<span class="m">'+esc(reason||'下载目录里没有 .safetensors；用手机浏览器下好一个放进去，再点「重新扫描」')+'</span>';return;}
+  box.innerHTML=phoneCache.map((f,i)=>
+    '<div class="srcitem"><b>'+esc(f.name)+'</b><span class="m">'+esc(f.dir||'')+' · '+(f.mb||'—')+' MB</span>'+
+    '<div class="row" style="margin-top:5px"><button class="btn phonePick" data-i="'+i+'">导入并挂载</button></div></div>').join('');
+  box.querySelectorAll('.phonePick').forEach(b=>b.onclick=async()=>{
+    const f=phoneCache[+b.dataset.i];if(!f)return;
+    b.textContent='识别中…';b.disabled=true;
+    try{
+      const d=await api('lora/api/phone-import?path='+encodeURIComponent(f.path));
+      log(d.ok?('手机导入完成 · '+(d.text||f.name)):('手机导入失败 · '+(d.text||d.code)));
+      if(d.ok){await load();toastMini('已挂载：'+f.name);}else toastMini(d.text||'导入失败');
+    }catch(e){log('手机导入异常 '+e);toastMini('导入异常');}
+    b.textContent='导入并挂载';b.disabled=false;
+  });
+}
+function toastMini(t){el('cfgMini').textContent=t;}
+async function loadCfgMini(){try{const c=await api('media/api/config');
+  el('cfgMini').textContent=c.configured?('已配置出图服务 · '+(c.note||'')):'未配置出图服务：选风格、下载、导入都能用，点生成会明确提示「未接入」';
+}catch(_){el('cfgMini').textContent='出图服务状态读取失败';}}
+async function scanPhone(){
+  el('phoneList').innerHTML='<span class="m">扫描中…</span>';
+  try{const d=await api('lora/api/phone-files');
+    renderPhone(d.files,d.reason);
+    log('手机目录扫描：'+(d.files?d.files.length:0)+' 个 · '+(d.reason||''));
+  }catch(e){el('phoneList').innerHTML='<span class="m">扫描失败：'+esc(e)+'</span>';}
+}
+el('phoneScanBtn').onclick=scanPhone;
+el('rescanBtn').onclick=scanPhone;
+el('toGenBtn').onclick=()=>{location.href='/dsh-go/fork/generate'+(T?'?token='+encodeURIComponent(T):'');};
 el('q').oninput=()=>{shown=90;renderGrid();};
 load().then(events);
 </script></body></html>

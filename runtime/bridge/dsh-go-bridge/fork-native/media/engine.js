@@ -26,6 +26,12 @@ export const ENGINE_DEFS = Object.freeze([
     kind: 'basic', note: '只出基础图；未声明支持 LoRA，挂风格时绝不假生效' },
 ]);
 
+function localEndpoint(u) {
+  try { const h = new URL(String(u || '')).hostname;
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
+  } catch { return false; }
+}
+
 export function readConfig() {
   const home = (process.env.DSH_LORA_STORE || '').trim()
     || join((process.env.DSH_HOME || '/root/.dsh').trim() || '/root/.dsh', 'fork-lora');
@@ -46,6 +52,7 @@ export function readConfig() {
     model: cfg.model || env('DSH_MEDIA_MODEL') || null,
     label: cfg.label || (cfg.endpoint ? '环境注入的图像服务' : ''),
     loras: cfg.loras === true || env('DSH_MEDIA_LORAS') === '1',
+    noAuth: cfg.noAuth === true || env('DSH_MEDIA_NOAUTH') === '1',
     maxLoras: Number(cfg.maxLoras || 3),
     timeoutMs: Number(cfg.timeoutMs || 180000),
     pollMs: Number(cfg.pollMs || 1200),
@@ -71,12 +78,17 @@ export function visibleEngines(cfg = readConfig(), probe = null) {
         : (probe?.sdcpp?.reason || '尚未探测到本机 sd-server（不假装可用）');
     } else {
       configured = !!cfg.endpoint;
-      available = !!cfg.endpoint;
+      // 没有 Key 的通用端点几乎必然 401；不把它画成绿灯。
+      // 自建无鉴权端点需要显式声明 DSH_MEDIA_NOAUTH=1，不能靠猜。
+      // env() 是 readConfig() 的局部函数，这里只能读它已经合进 cfg 的值。
+      const noAuth = cfg.noAuth === true || localEndpoint(cfg.endpoint);
+      available = !!cfg.endpoint && (!!cfg.key || noAuth);
       // 通用端点是否支持按请求传 loras，只认环境里的显式声明；
       // 没声明就是不支持，挂风格会被拒绝，绝不靠猜。
       d = { ...d, loras: cfg.loras === true };
       reason = cfg.endpoint
-        ? (cfg.loras ? '通用端点已注入，且配置显式声明支持按请求传 loras' : '通用端点已注入，但未声明支持 LoRA：挂风格会明确拒绝')
+        ? ((cfg.key || noAuth) ? '' : '端点已填但缺 API Key，判为未就绪；') +
+          (cfg.loras ? '配置显式声明支持按请求传 loras' : '未声明支持 LoRA：挂风格会明确拒绝')
         : '未注入通用图像端点';
     }
     return { ...d, configured, available, reason };

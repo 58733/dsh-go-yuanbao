@@ -213,7 +213,7 @@ pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
 .scrim.on{display:block}
 
 /* 简单页（云端 / 风格 / 连续输出 / 工作台）：官方列表卡片流 */
-.simple{height:100vh;height:100dvh;overflow-y:auto;padding:16px 16px 32px;
+.simple{height:100vh;height:100%;overflow-y:auto;padding:16px 16px 32px;
         background:var(--bg);-webkit-overflow-scrolling:touch}
 .simple .head{margin:0 0 4px;font-size:20px;font-weight:700}
 .simple .sub{color:var(--mut);font-size:11.5px;margin:0 0 16px}
@@ -264,7 +264,39 @@ body.pure .float{opacity:.88;backdrop-filter:blur(10px)}
 body.pure .hud{opacity:.9}
 body.pure #cv{width:100%}
 body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
-</style></head><body>
+</style>
+<style data-fork-mobile>
+/* 手机单列流式修复：整页只有一个滚动容器，内容完整可读，不再塞进 40dvh 小窗。
+   WebViewPage 会给 body 注入 padding-top/bottom（!important），所以 #app 不能用
+   100dvh（会再被推下去、底部裁掉）；用 height:100% 相对 body 内容盒恰好铺满。
+   媒体查询里的双列 / 1fr auto / max-height:40dvh 全部由这里覆盖。 */
+html,body{height:100%!important;max-width:100%!important;overflow-x:hidden!important}
+body[data-fork-form] #app{height:100%!important;min-height:0!important;width:100%!important;
+  max-width:100%!important;display:flex!important;flex-direction:column!important}
+body[data-fork-form] #main{display:flex!important;flex-direction:column!important;
+  flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:10px}
+body[data-fork-form] #left,body[data-fork-form] #right,body[data-fork-form] #side,
+body[data-fork-form] #grid{overflow:visible!important;max-height:none!important;min-height:0!important}
+body[data-fork-form] #left,body[data-fork-form] #right,body[data-fork-form] #side{
+  display:flex!important;flex-direction:column!important;gap:8px!important;flex:0 0 auto!important}
+body[data-fork-form] #grid{display:grid!important;
+  grid-template-columns:repeat(auto-fill,minmax(148px,1fr))!important;flex:0 0 auto!important}
+body[data-fork-form] #side{order:-1!important}
+body[data-fork-form] .srclist,body[data-fork-form] .log,body[data-fork-form] .mono{
+  max-height:none!important;overflow:visible!important}
+body[data-fork-form] .card,body[data-fork-form] .row,body[data-fork-form] .chips,
+body[data-fork-form] #top,body[data-fork-form] #filters,body[data-fork-form] #filters2,
+body[data-fork-form] #foot{max-width:100%!important}
+body[data-fork-form] .row{flex-wrap:wrap!important}
+body[data-fork-form] .row .btn{flex:1 1 44%!important;min-width:120px}
+body[data-fork-form] .btn,body[data-fork-form] button.btn{min-height:40px!important}
+body[data-fork-form] .tick{min-height:22px!important;height:22px!important}
+body[data-fork-form] .step{min-height:34px!important}
+body[data-fork-form] input[type=text],body[data-fork-form] textarea{min-height:40px!important}
+body[data-fork-form] .simple{height:100%!important;max-width:100%!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+</style>
+</head><body data-fork-form="1">
 <div id="app">
  <header id="top"><button id="backBtn" class="btn">‹ 返回</button>
   <div class="ttl"><b>生成图片</b><span id="sub">指示词 + 已选风格 · 实时状态</span></div>
@@ -275,8 +307,17 @@ body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
    <div class="card"><div class="ch">本次风格 <span id="selCount">0 / 3</span></div><div id="chips" class="chips"></div>
      <div class="m" id="pinNote">固定到对话开启后，对话里直接发提示词即可，服务端自动带风格</div>
      <button id="libBtn" class="btn">去风格库调整 →</button></div>
-   <div class="card"><div class="ch">对话指令（可直接粘进对话，不依赖模型工具调用）</div>
-     <div id="instr" class="mono">—</div><div class="row"><button id="copyBtn" class="btn">复制指令</button><button id="goBtn" class="btn acc">生成图片</button></div></div>
+   <div class="card"><div class="ch">出图操作</div>
+     <div class="m">写一句画面描述，点「生成图片」直接在本软件里出图；已选风格由服务端自动带上，不用写触发词、不用切到对话。</div>
+     <div class="row"><button id="goBtn" class="btn acc">生成图片</button><button id="aiGenBtn" class="btn">交给 AI 出图</button></div>
+     <div class="row"><button id="copyBtn" class="btn">复制我的指示词</button><button id="genLibBtn" class="btn">去风格库 →</button></div>
+     <div id="toast" class="m" style="color:var(--ok);min-height:16px"></div></div>
+   <div class="card"><div class="ch">出图服务 <span id="cfgState">读取中</span></div>
+     <div class="m">没接入时上面的按钮会明确写出原因，不会假装出图。填一个能出像素的图像服务即可真用；配置只存本机，不上传、不进日志。</div>
+     <input id="cfgKey" type="text" placeholder="FAL_KEY（或图像服务 API Key）" autocomplete="off">
+     <input id="cfgEndpoint" type="text" placeholder="通用图像端点 /v1/images/generations（可留空）" autocomplete="off">
+     <div class="row"><button id="cfgSaveBtn" class="btn">保存并立即探测</button><button id="cfgClearBtn" class="btn">清除配置</button></div>
+     <div id="cfgNote" class="m"></div></div>
    <div id="cap" class="card warn"></div>
    <div class="card"><div class="ch">出图引擎 <span id="engState">自动探测中</span></div>
      <div id="engList"></div><div id="engNote" class="m"></div></div>
@@ -290,12 +331,12 @@ body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
  <footer id="foot"><span>权重未参与计算时会明确标注「仅提示词 · 权重未生效」，不把拼接包装成挂载成功</span></footer>
 </div>
 <style>
-#app{height:100dvh;display:flex;flex-direction:column;padding:calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l));gap:8px;background:var(--bg)}
+#app{height:100%;display:flex;flex-direction:column;padding:calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l));gap:8px;background:var(--bg)}
 #top{display:flex;align-items:center;gap:8px;flex:0 0 auto}.ttl{display:flex;flex-direction:column;flex:1}.ttl b{font-size:15px}.ttl span{font-size:11px;color:var(--mut)}
 .btn{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;color:var(--fg-2);font-size:12px;min-height:36px}
 .btn.acc{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}.dot{font-size:11px;color:var(--ok)}
 #main{flex:1;display:grid;grid-template-columns:1fr 320px;gap:8px;min-height:0}
-@media(max-width:720px){#main{grid-template-columns:1fr;grid-template-rows:auto 1fr;overflow:auto}}
+@media(max-width:720px){#main{grid-template-columns:1fr}}
 #left,#right{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px;display:flex;flex-direction:column;gap:7px}
 .card.warn{border-color:var(--warn);color:var(--warn);font-size:11px}
@@ -350,7 +391,6 @@ async function load(){const s=await api('lora/api/state');sel=s.ids||[];scales=s
    return '<span class="chip on">'+esc(m.name||i)+' · '+(+(scales[i]??1)).toFixed(1)+' · '+esc(ref)+'</span>';
  }).join(''):'<span class="m">未选风格；可去风格库挑选</span>';
  el('pinNote').textContent=(pinned?'已固定到对话：服务端自动带选中风格':'未固定：在风格库开启「固定到对话」后，对话里也能直接用')+' · 强度 0.1–1.0，精度 0.1，在风格库点格子调';
- const i=await api('lora/api/instruction?prompt='+encodeURIComponent(el('prompt').value||''));el('instr').textContent=i.text||'—';
  cap=await api('media/api/capabilities');
  const e=cap.engine;
  el('cap').textContent=e
@@ -394,12 +434,49 @@ function events(){const es=new EventSource('/dsh-go/fork/lora/api/events?token='
  es.onerror=()=>{el('evtState').textContent='重连中';};}
 el('backBtn').onclick=()=>{location.href='/dsh-go/fork/lora'+(T?'?token='+encodeURIComponent(T):'');};
 el('libBtn').onclick=()=>{location.href='/dsh-go/fork/lora'+(T?'?token='+encodeURIComponent(T):'');};
+el('genLibBtn').onclick=()=>{location.href='/dsh-go/fork/lora'+(T?'?token='+encodeURIComponent(T):'');};
 el('goBtn').onclick=go;
-el('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(el('instr').textContent);log('指令已复制');}catch(_){log('复制不可用，请长按文本手动复制');}};
-el('prompt').oninput=async()=>{const i=await api('lora/api/instruction?prompt='+encodeURIComponent(el('prompt').value||''));el('instr').textContent=i.text||'—';};
+// 复制在非安全上下文的 WebView 里 navigator.clipboard 常常不可用：
+// 先试原生，再退到 execCommand + 临时 textarea，最后才提示手动长按。
+function toast(t){el('toast').textContent=t;if(t)setTimeout(()=>{if(el('toast').textContent===t)el('toast').textContent='';},3200);}
+async function copyText(t){
+  if(!t)return false;
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(t);return true;}}catch(_){}
+  try{
+    const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');
+    a.style.position='fixed';a.style.top='-1000px';a.style.opacity='0';
+    document.body.appendChild(a);a.focus();a.select();a.setSelectionRange(0,t.length);
+    const ok=document.execCommand('copy');document.body.removeChild(a);return ok;
+  }catch(_){return false;}
+}
+el('copyBtn').onclick=async()=>{const t=(el('prompt').value||'').trim();
+  if(!t){toast('先写一句指示词再复制');return;}
+  const ok=await copyText(t);toast(ok?'已复制指示词':'复制受限，请长按输入框全选复制');log(ok?'指示词已复制':'复制降级：手动长按');};
+const post=async(path,obj)=>{const r=await fetch('/dsh-go/fork/'+path,{method:'POST',
+  headers:{'content-type':'application/json'},body:JSON.stringify(obj||{})});return r.json();};
+el('aiGenBtn').onclick=async()=>{const t=(el('prompt').value||'').trim();
+  if(!t){toast('先写一句指示词');return;}
+  toast('已交给 AI 工具，实时状态在下面');
+  try{const d=await api('lora/ai/call?name='+encodeURIComponent('media.generate')+'&args='+encodeURIComponent(JSON.stringify({prompt:t})));
+    tl('AI 工具 → '+(d.ok?'已发起':'被拒绝')+' · '+(d.text||d.summary||''));}catch(e){tl('AI 工具调用失败：'+e);}};
+async function loadCfg(){try{const c=await api('media/api/config');
+  el('cfgState').textContent=c.configured?'已配置':'未配置';
+  // 绝不把掩码回填进输入框：用户再点一次保存就会把「••••」当真 Key 写回去。
+  el('cfgKey').value='';
+  el('cfgKey').placeholder=c.maskedKey?('已保存 Key（'+c.maskedKey+'），留空表示不修改'):'FAL_KEY（或图像服务 API Key）';
+  el('cfgEndpoint').value=c.endpoint||'';
+  el('cfgNote').textContent=c.note||'';}catch(_){el('cfgState').textContent='读取失败';}}
+el('cfgSaveBtn').onclick=async()=>{const k=(el('cfgKey').value||'').trim(),e=(el('cfgEndpoint').value||'').trim();
+  if(!k&&!e){toast('留空表示不改已存 Key；要清除请点「清除配置」');return;}
+  try{const d=await post('media/api/config',{falKey:k,endpoint:e});
+    toast(d.ok?'已保存，正在真探测引擎':'保存失败：'+(d.text||d.code));log('出图服务配置 '+(d.ok?'已保存':'被拒绝'));
+    await loadCfg();await load();}catch(err){toast('保存失败：'+err);}};
+el('cfgClearBtn').onclick=async()=>{try{await post('media/api/config',{clear:true});
+  el('cfgKey').value='';el('cfgEndpoint').value='';toast('已清除，出图会明确报未接入');await loadCfg();await load();}catch(e){toast('清除失败：'+e);}};
+el('prompt').oninput=()=>{toast('');};
 // SSE 之外的兜底：通道断开或页面刚重连时，4 秒一次对齐任务状态，
 // 只在状态真的变化时写时间线，避免刷屏和空轮询。
 async function poll(){try{const d=await api('media/api/status');const j=d.jobs&&d.jobs[d.jobs.length-1];
  if(j){const k=j.rid+':'+j.state;if(k!==lastJobText){lastJobText=k;tl('兜底同步 '+j.rid+' → '+j.state);}}}catch(_){}}
-load().then(events);setInterval(poll,4000);
+load().then(()=>{loadCfg();events();});setInterval(poll,4000);
 </script></body></html>

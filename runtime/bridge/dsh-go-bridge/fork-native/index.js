@@ -24,6 +24,7 @@ import { createAiTool } from './ai-tool.js';
 import { createLibrary } from './media/lora-library.js';
 import { createLoraAiTool } from './media/lora-ai-tool.js';
 import { createGenerator } from './media/image-gen.js';
+import * as imageConfig from './media/config.js';
 import { probeEnvironment, envSignature } from './media/environment.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -354,6 +355,9 @@ export function createForkNative(ctx, { send } = {}) {
     { path: '/lora/api/search', get: q => library.online(q) },
     { path: '/lora/api/lookup', get: q => library.lookup(q) },
     { path: '/lora/api/import', get: q => library.importLocal(q) },
+    // 手机公共存储导入：外网全断也能用，不弹系统选文件窗口。
+    { path: '/lora/api/phone-files', get: () => library.phoneFiles() },
+    { path: '/lora/api/phone-import', get: q => library.importPhone(q) },
     // AI 端专属：fetch 会真等下载+识别+落盘完成才返回，不是提交回执。
     { path: '/lora/api/fetch', get: q => library.downloadAndWait(q) },
     { path: '/lora/api/clear', get: q => { q.set('clear', '1'); return library.select(q); } },
@@ -375,6 +379,12 @@ export function createForkNative(ctx, { send } = {}) {
 
     // ---------------- 生成图片：能力协商 / 按请求传 loras / 本机预览 ----------------
     { path: '/media/api/capabilities', get: () => generator.capabilities() },
+    // 出图服务：页面填一次就真能用；保存后立即触发真探测，Key 只留本机。
+    { path: '/media/api/config', get: () => imageConfig.status(),
+      post: (q, body) => imageConfig.save(body, () => {
+        try { generator.probeEngines?.(); } catch { /* 探测失败由状态如实回报 */ }
+        emit('engine.changed', { reason: '本机出图配置已更新，正在真探测' });
+      }) },
     { path: '/media/api/engines', get: () => generator.engines() },
     { path: '/media/api/engines/probe', get: () => { generator.probeEngines(); return { ok: true, started: true, note: '引擎启动已自动探测；此处只触发一次真重测，不要求用户点按钮' }; } },
     { path: '/media/api/catalog', get: () => generator.catalogCompat() },
@@ -399,7 +409,7 @@ export function createForkNative(ctx, { send } = {}) {
     '/ai/call', '/space3d/api/pure',
     '/lora/api/download', '/lora/api/fetch', '/lora/api/import', '/lora/api/annotate',
     '/lora/api/select', '/lora/api/clear', '/lora/api/remove', '/lora/api/scale',
-    '/lora/api/pin', '/lora/ai/call',
+    '/lora/api/pin', '/lora/ai/call', '/lora/api/phone-import', '/media/api/config',
   ]);
   let flushTimer = null, lastActiveId = null;
   function flushCheckpoints(reason = 'auto') {
@@ -433,6 +443,23 @@ export function createForkNative(ctx, { send } = {}) {
         res.writeHead(200, { 'content-type': b.mime, 'cache-control': 'no-store',
           'x-content-type-options': 'nosniff' });
         res.end(b.buf);
+        return true;
+      }
+      if (r.post && req.method === 'POST') {
+        // 只收 32KB 内的 JSON；Key 走请求体，不进 URL、不进访问日志。
+        let raw = '';
+        req.on('data', c => { raw += c; if (raw.length > 32768) req.destroy(); });
+        req.on('end', () => {
+          let b = {};
+          try { b = raw ? JSON.parse(raw) : {}; }
+          catch { json(res, 400, { ok: false, code: 'bad-json', text: '请求体不是合法 JSON' }); return; }
+          try {
+            const out = r.post(q, b);
+            Promise.resolve(out).then(x => json(res, 200, x))
+              .catch(e => json(res, 500, { ok: false, error: String(e?.message ?? e) }));
+            markDirty(null);
+          } catch (e) { json(res, 500, { ok: false, error: String(e?.message ?? e) }); }
+        });
         return true;
       }
       const body = r.get(q);
@@ -527,7 +554,9 @@ export function createForkNative(ctx, { send } = {}) {
           '当单轮输出达到模型上限时：系统会在 1~3 秒内准备好带记忆的续接计划，',
           '「全部功能 → 连续文本输出」里可一键接上下一轮；不要丢上下文、不要另起总结。',
           '【风格库】用户要「按某个风格生图」时，不要自己编一个 LoRA、也不要把成品写成 json 代码块。',
-          '用户会在「全部功能 → 图像与风格 → 风格库」下载并挂上风格，然后只写一句画面指示词（/image 加指示词）；风格与强度由服务端注入。',
+          '用户会在「全部功能 → 图像与风格 → 风格库」下载并挂上风格，然后只写一句画面指示词，',
+          '在「生成图片」页点按钮，或由你调 media.generate {"prompt":"…"} 真出图；风格与强度由服务端注入。',
+          '不要再给用户 /image 咒语当「功能」：界面里已删掉那块，改用上面的真按钮与真工具。',
           '风格由服务端在生成请求里自动注入（支持 loras 的端点会真传权重），不依赖你支持工具调用，也不要让用户手填端点或 Key。',
           '若用户问有哪些风格，让他去风格库看；若生成被拒（缺少端点 / 端点不支持 loras），按返回的错误如实说，不要改写成「已生成」。',
           '【风格库补充】用户说的「颜色风格」就是 LoRA 权重本身，不是提示词标签：青橙、粉紫、胶片、低饱和、吉卜力、赛璐璐等都是可挂载的 LoRA。',
@@ -535,8 +564,9 @@ export function createForkNative(ctx, { send } = {}) {
           '用户或你可以自行上传 .safetensors：把工作区相对路径交给 /lora/api/import，走同一套识别与校验，不要弹系统文件选择器。',
           '每个 LoRA 的强度可在 0.1–1.0 之间以 0.1 精度调节（例如 0.7），这就是真正传给图像服务的 strength；不要自己编一个权重数字，也不要把它写成提示词。',
           '只选开放许可（CC0 / CC-BY / OpenRAIL / Apache / MIT 等）的条目；标「需确认」的不自动挂载，如实告诉用户。',
-          '【风格库 · AI 端专属工具】你另有 11 个实体工具（lora.state / find / fetch / import / annotate / use /',
-          'clear / erase / scale / instruction / probe），清单在 $DSH_HOME/skills/yuanbao-lora/SKILL.md 与 tools.json。',
+          '【风格库 · AI 端专属工具】你另有 17 个实体工具（lora.state / find / fetch / import / annotate / use /',
+          'clear / erase / scale / instruction / probe / env / engine / phoneFiles / phoneImport，以及 media.generate / media.config），',
+          '清单在 $DSH_HOME/skills/yuanbao-lora/SKILL.md 与 tools.json。',
           '用户说「找个某风格 / 帮我下载 / 挂上」时：用 lora.find 找候选，再用 lora.fetch 下载——',
           '它会真等下载、许可门、真识别、落盘全部完成才返回，拿到结果再回一句中文；严禁只回「已提交」或吐一段 JSON。',
           '也可以你自己把 .safetensors 放到工作区，再 lora.import 存进本机风格库，用户端实时看到。',
@@ -548,6 +578,11 @@ export function createForkNative(ctx, { send } = {}) {
           '第三条是通用图像端点，只出基础图、不声明支持 LoRA：挂了风格会明确拒绝，绝不拼触发词冒充生效。',
           '用户自行导入的本地文件没有服务端可访问引用，托管引擎用不了、本机 sd-server 可以；如实说，不要骗。',
           '没有 FAL_KEY、没探测到本机 sd-server、也没有通用端点时，如实说「未接入出图引擎」，不要假装出图。',
+          '用户可在「生成图片」页填一次 Key 让引擎真可用；你用 media.config 真读状态，别凭印象说「本机不支持」。',
+          '【外网不通就走手机导入】公开源默认国内镜像（hf-mirror.com），仍全部失败时不要说「网络通了再试」：',
+          '调 lora.phoneFiles 真扫手机「下载」目录，再调 lora.phoneImport {"path":"<扫描返回的绝对路径>"}，',
+          '引擎自己拷进工作区并过同一套许可门 + safetensors 真识别 + 质量门，用户端实时看到卡片。',
+          '严禁为了「链路跑通」合成一个假 .safetensors 交给用户当风格。',
           '【先查环境再回答】用户问「有没有本地 / 支不支持下载 / 能不能挂载 / 为什么之前说不行」时，',
           '第一步必须调 lora.env（自动真探测，不需要用户点按钮），按 layers / items / blocking / summary 如实答；',
           '严禁凭印象说「本机部署不支持 / 我这边没法挂载」，也严禁把没闭环的层包装成「全部可用」。',
@@ -621,17 +656,14 @@ export function createForkNative(ctx, { send } = {}) {
           try {
             const raw = String(input?.text ?? input?.args ?? '');
             const text = raw.replace(/^\/image\s*/, '').trim();
-            // 用户只要挂了风格、写一句指示词就能出图；风格与强度由服务端注入。
-            // 「固定到对话」只是让这个行为在所有会话恒定的开关，不是前置条件。
-            const st = library.state();
-            const hasStyles = (st.ids || []).length > 0;
-            if (!st.pinned && !hasStyles && !/风格\s*=/.test(raw)) {
-              return { ok: false, text: '请先在「全部功能 → 风格库」选好并下载风格，之后在对话里直接发 /image 加上你的指示词即可；也可以直接用「生成图片」页。' };
-            }
+            // 不再拿「没选风格 / 没固定到对话」把命令挡在门外：那正是用户实测
+            // 「/image 发了没反应、这功能没用」的根因之一。有风格就带、没有就出基础图，
+            // 引擎没接入就如实报「未接入」，绝不假装。
             const clean = text
               .replace(/风格\s*=\s*[\w,-]+/, '')
               .replace(/强度\s*=\s*[\d./]+/, '')
               .replace(/^[\s·,]+/, '').trim();
+            if (!clean) return { ok: false, text: '写一句画面描述，例如 /image 一只在窗台打盹的橘猫' };
             const r = generator.generate(new URLSearchParams({ prompt: clean }));
             return {
               ok: r.ok, rid: r.rid,

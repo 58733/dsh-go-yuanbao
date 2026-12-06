@@ -42,6 +42,7 @@ class ForkReleaseProbe {
     required this.apkNameOk,
     required this.checksumsOk,
     required this.signingNoteOk,
+    required this.fixedSigning,
     required this.newerThanInstalled,
     required this.installedText,
     required this.checks,
@@ -49,7 +50,7 @@ class ForkReleaseProbe {
 
   final String tag, name, publishedAt, apkName, installedText;
   final double apkMb;
-  final bool tagOk, officialParseOk, apkNameOk, checksumsOk, signingNoteOk, newerThanInstalled;
+  final bool tagOk, officialParseOk, apkNameOk, checksumsOk, signingNoteOk, fixedSigning, newerThanInstalled;
   final AppVersion? parsed;
   final List<String> checks;
 
@@ -97,6 +98,10 @@ final forkReleaseProbeProvider = FutureProvider<ForkReleaseProbe?>((ref) async {
     final checksumsOk = assets.any((a) => a['name'] == checksumsName);
     // 精确找公钥指纹文件；SHA256SUMS 只是 APK 校验和，不能替代签名指纹。
     final signingNoteOk = assets.any((a) => (a['name'] as String? ?? '') == 'SIGNING-SHA256.txt');
+    // release 正文由 CI 如实写明本次用固定 keystore 还是现场密钥。
+    // 固定签名 = 与后续版本同一证书，App 内可直接覆盖安装；现场密钥必须先卸载。
+    final notes = j['body'] as String? ?? '';
+    final fixedSigning = notes.contains('fixed release keystore');
     // 官方比较器：预发布 tag（-fork-N）会排在正式版前面，导致永远「已是最新」。
     // 这里真算一遍，把这条硬限制显示给用户，不靠猜。
     // current 是非空 AppVersion（来自 AppInfo.version 或默认 0.0.0）。
@@ -113,6 +118,9 @@ final forkReleaseProbeProvider = FutureProvider<ForkReleaseProbe?>((ref) async {
       signingNoteOk
           ? '✓ release 附了签名证书指纹（公钥）；覆盖安装仍要求与本机同一签名'
           : '! 未附 SIGNING-SHA256.txt：系统安装器仍会校验收，签名不一致会拒装',
+      fixedSigning
+          ? '✓ 本次用仓库固定 keystore 签名：同签名版本之后可在 App 内直接覆盖安装'
+          : '! 本次是 CI 现场密钥：与上一版证书不同，覆盖安装会被系统拒绝，需先卸载旧包',
     ];
 
     return ForkReleaseProbe(
@@ -127,6 +135,7 @@ final forkReleaseProbeProvider = FutureProvider<ForkReleaseProbe?>((ref) async {
       apkNameOk: apkNameOk,
       checksumsOk: checksumsOk,
       signingNoteOk: signingNoteOk,
+      fixedSigning: fixedSigning,
       newerThanInstalled: newer,
       installedText: installed.name,
       checks: checks,
@@ -144,7 +153,6 @@ class ForkUpdatePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final probe = ref.watch(forkReleaseProbeProvider);
-    final update = ref.watch(appUpdateProvider);
     return AppPage.list(
       title: '二创版本更新',
       subtitle: const Text('界面与官方同款 · 检查源指向二创仓库 · 真检测不造假'),
@@ -228,9 +236,9 @@ class ForkUpdatePage extends ConsumerWidget {
           ListPageRow(
             icon: AppIcons.settings,
             title: '覆盖安装要求同一签名',
-            subtitle: update.check == UpdateCheckPhase.available
-                ? '已检测到可更新版本，签名一致时可直接装'
-                : 'CI 用固定 release keystore 才可直接覆盖；现场生成的 key 需先卸载旧包',
+            subtitle: r.fixedSigning
+                ? '这个版本及之后都是固定签名：官方「检查更新」里可直接覆盖安装，不用卸载'
+                : '这个版本是现场密钥：与旧包证书不同，安装前必须先卸载旧包；下一次固定签名版起就不用了',
           ),
           ListPageRow(
             icon: AppIcons.code,

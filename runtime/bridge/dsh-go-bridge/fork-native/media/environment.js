@@ -11,6 +11,8 @@
 // 用户不需要点任何按钮，页面订阅到就渲染真实状态。
 import { existsSync, mkdirSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import * as imageConfig from './config.js';
+import { sourceEndpoints } from './catalog-sources.js';
 
 const WRITABLE_TTL = 30 * 1000;
 
@@ -121,6 +123,11 @@ export function probeEnvironment(o) {
        : '通用图像端点（基础出图）')
     : '未接入';
   const linkAlive = native.ok || wQueue.ok;
+  // 外网全断时的兜底路：手机公共存储真读、源地址真显示、出图配置真读。
+  const phone = (() => { try { return library.phoneFiles?.() ?? { files: [], roots: [] }; }
+    catch (e) { return { ok: false, files: [], roots: [], reason: String(e?.message ?? e) }; } })();
+  const cfg = (() => { try { return imageConfig.status(); } catch { return { configured: false, note: '读取失败' }; } })();
+  const endpoints = (() => { try { return sourceEndpoints(); } catch { return { hf: '未知', civitai: '未知' }; } })();
 
   const items = [
     { id: 'home', label: '本机主目录', ok: wHome.ok, value: home, reason: wHome.reason },
@@ -152,6 +159,16 @@ export function probeEnvironment(o) {
     { id: 'link', label: 'AI → 工具链路', ok: linkAlive,
       value: status.registration === 'native' ? '原生注册' : wQueue.ok ? '文件队列' : '不可用',
       reason: linkAlive ? '链路真实可用，不需要用户点任何按钮' : '宿主未暴露注册接口且队列不可写，AI 确实调不到' },
+    { id: 'phone', label: '手机公共存储导入', ok: (phone.files?.length ?? 0) > 0,
+      value: `${phone.files?.length ?? 0} 个 .safetensors · ${phone.roots?.length ?? 0} 个可读目录`,
+      reason: phone.files?.length ? '外网全断也能导入识别挂载，不弹系统选文件窗口'
+        : (phone.reason || '下载目录里暂时没有权重文件；用浏览器下好一个放进去即可') },
+    { id: 'sources', label: '公开源地址', ok: true,
+      value: endpoints.hf || '未知',
+      reason: `HF 镜像 ${endpoints.hf} · Civitai ${endpoints.civitai} · 开源清单 ${endpoints.indexRepos} 个；可用环境变量覆盖` },
+    { id: 'imageConfig', label: '出图服务本机配置', ok: !!cfg.configured,
+      value: cfg.configured ? '已配置' : '未配置',
+      reason: cfg.configured ? cfg.note : '去「生成图片」页填一次 Key 即可真用；没配置不会假装出图' },
     { id: 'activity', label: 'AI 真实调用', ok: calls > 0,
       value: calls ? `${calls} 次 · 最近 ${last?.tool ?? ''}` : '还没有真实调用',
       reason: calls ? `最近一次 ${lastAt ? new Date(lastAt).toLocaleTimeString('zh-CN', { hour12: false }) : ''} · 失败 ${failed} 次`
@@ -174,7 +191,7 @@ export function probeEnvironment(o) {
             ? `已接入本机 sd-server：选中的本地 .safetensors 以结构化 lora 字段真参与计算`
             : `已接入 ${engineText}：选中风格按真实 URL + scale 传给服务端合并`)
         : canGenerate ? `已接入「${caps.label || engineText}」但只出基础图：挂风格会明确被拒，不拼触发词冒充`
-        : '未接入出图引擎：没有 FAL_KEY、没探测到本机 sd-server、也没有通用端点；下载/识别/挂载都真能用，出图会明确报「未接入」' },
+        : '未接入出图引擎：没有 FAL_KEY、没探测到本机 sd-server、也没有通用端点；下载/识别/挂载/手机导入都真能用，出图会明确报「未接入」。去「生成图片」页填一次 Key 即可闭环' },
   ];
 
   const blocking = layers.filter(l => !l.ok).map(l => l.label);
@@ -193,6 +210,9 @@ export function probeEnvironment(o) {
       engine: eng ? { id: eng.id, label: eng.label, loras: !!eng.loras, selectedBy: eng.selectedBy } : null,
       engines: (caps.engines || []).map(e => ({ id: e.id, available: !!e.available, loras: !!e.loras })) },
     weights: { count: weights.count, bytes: weights.bytes ?? 0 },
+    phone: { files: phone.files?.length ?? 0, roots: phone.roots ?? [] },
+    sources: endpoints,
+    imageConfig: { configured: !!cfg.configured, note: cfg.note ?? '' },
     note: '全部由引擎真探测得出；状态变化才推送，用户无需点击，页面自动显示真实状态',
   };
 }
@@ -205,5 +225,8 @@ export function envSignature(e) {
     ai: [e.ai.registration, e.ai.calls, e.ai.active, e.ai.tools],
     caps: [e.caps.endpoint, e.caps.loras, e.caps.localDiffusion, e.caps.engine?.id, (e.caps.engines || []).map(x => [x.id, x.available])],
     weights: e.weights.count,
+    phone: e.phone?.files ?? 0,
+    imageConfig: e.imageConfig?.configured ?? false,
+    sources: e.sources?.hf ?? '',
   });
 }

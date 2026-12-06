@@ -37,6 +37,9 @@ const catalogPageLinks = <String>{
   // 官方 pageLinkId 拒绝带 query 的链接，所以「继续当前进度」用独立 id，
   // 不放宽官方校验、不改官方链接行为。
   'fork-space3d', 'fork-space3d-works', 'fork-space3d-resume',
+  // 风格库 / 生成图片：对话里可直接给 dshgo://open/fork-lora-library，
+  // 用户点开即选风格；不放宽官方链接校验，也不改官方链接行为。
+  'fork-lora-library', 'fork-generate-image',
 };
 
 /// 伙伴小屋: the home-screen widget opens it (android companion/CompanionWidget.kt).

@@ -21,6 +21,10 @@ import * as cloud from './cloud-memory.js';
 import * as style from './style-apply.js';
 import * as cont from './continuous-output.js';
 import { createAiTool } from './ai-tool.js';
+import { createLibrary } from './media/lora-library.js';
+import { createLoraAiTool } from './media/lora-ai-tool.js';
+import { createGenerator } from './media/image-gen.js';
+import { probeEnvironment, envSignature } from './media/environment.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HTML = f => readFileSync(join(HERE, 'web', f), 'utf8');
@@ -32,6 +36,87 @@ export function createForkNative(ctx, { send } = {}) {
   const history = [];
   let enabled = true;          // 连续输出总开关，默认开
   let disposed = false;
+
+  // ---- 风格库 / 生成链路的实时总线 ----
+  // 下载进度、识别结果、选择变化、生成状态全部由 SSE 推给所有打开的页面，
+  // 不需要页面轮询猜状态；页面掉线重连后会收到 hello，再读一次 /api/state 补齐。
+  const mediaListeners = new Set();
+  // AI 每真调一次工具就立刻触发一次环境重测（400ms 节流），
+  // 这样「AI 调取 / 连接」是实时反映真实调用，不是页面假心跳、也不是只等定时轮询。
+  let onAiActivity = () => {};
+  const emit = (type, data) => {
+    if (disposed) return;
+    if (type === 'ai.tool' || type === 'ai.activity') { try { onAiActivity(); } catch { /* 不影响主链路 */ } }
+    const line = 'event: lora\ndata: ' + JSON.stringify({ type, at: Date.now(), ...data }) + '\n\n';
+    for (const r of mediaListeners) { try { r.write(line); } catch { mediaListeners.delete(r); } }
+  };
+  const library = createLibrary({ emit });
+  const generator = createGenerator({ emit, library });
+  // AI 端风格库专属工具：与 3D 空间那套并列，走同一条 emit，
+  // AI 每次下载 / 备注 / 挂载都实时推到用户端风格库页。
+  const loraAi = createLoraAiTool({ ctx, emit, invoke: (p, q) => table.get(PREFIX + p)?.get?.(q) });
+
+  // ---- 自动环境自检：不用用户点任何按钮，引擎自己定时真测 ----
+  // 四层真话（有没有本地 / AI 能不能调工具 / 能不能挂载 / 能不能真出图）
+  // 全来自真实探测；只在状态变化时推 SSE，页面订阅到就自动渲染。
+  let envSnapshot = null, envSig = '';
+  const envInvoke = (p, q) => table.get(PREFIX + p)?.get?.(q);
+  function environmentNow() {
+    return probeEnvironment({ ctx, library, generator, loraAi, invoke: envInvoke });
+  }
+  function autoEnvironment() {
+    // 出图引擎也要真探测：本机 sd-server 是否可达、托管 Key 有没有注入。
+    // 探测是异步且带单例保护的，不阻塞自检返回。
+    try { generator.probeEngines?.(); } catch { /* 探测失败由引擎状态如实回报 */ }
+    let e;
+    try { e = environmentNow(); }
+    catch (err) {
+      e = { ok: false, checkedAt: new Date().toISOString(), auto: true,
+        items: [], layers: [], summary: '环境自检异常：' + String(err?.message ?? err),
+        blocking: ['自检异常'], ai: { registration: 'unknown', tools: 0, calls: 0, failed: 0, active: false },
+        caps: { endpoint: false, loras: false }, weights: { count: 0 },
+        note: '真失败也如实推，不伪装成可用' };
+    }
+    const sig = envSignature(e);
+    if (sig !== envSig) {
+      envSig = sig;
+      emit('environment', { environment: e, changed: true });
+    }
+    envSnapshot = e;
+    return e;
+  }
+  // 官方「生成模式」读 settings/describe 里的 media catalog。宿主暴露了就补上，
+  // 没暴露就如实跳过：独立「生成图片」页不依赖插件 catalog，也不伪装已点亮。
+  try {
+    ctx.settings?.registerMeta?.('dsh-go/media/catalog', generator.catalogCompat());
+  } catch { /* 宿主无此能力时静默降级，不影响主链路 */ }
+  function mediaStream(req, res, q) {
+    try {
+      res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform', 'connection': 'keep-alive',
+        'x-accel-buffering': 'no' });
+    } catch { return; }
+    try {
+      res.write('retry: 1200\n\n');
+      const snap = library.state();
+      res.write('event: hello\ndata: ' + JSON.stringify({
+        ok: true, pinned: !!snap.pinned, ids: snap.ids, running: snap.running,
+        jobs: generator.snapshot().jobs,
+        // 掉线重连补齐：AI 做到哪一步、哪些风格有视图、识别率如何，
+        // 页面不用猜，也不用等下一次事件才亮出来。
+        aiSteps: snap.aiSteps, views: snap.views,
+        mounted: snap.mounted.map(x => ({ id: x.id, name: x.name,
+          recognition: x.recognition?.confidence ?? null, view: !!x.view?.image })),
+        // 环境自检也随重连补齐：用户一打开就看到真实状态，不用点「检查」。
+        environment: envSnapshot || autoEnvironment(),
+        note: '重连已补齐当前风格库状态与真实环境自检',
+      }) + '\n\n');
+    } catch { return; }
+    mediaListeners.add(res);
+    const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch { clearInterval(hb); } }, 15000);
+    const bye = () => { clearInterval(hb); mediaListeners.delete(res); };
+    req.on?.('close', bye); res.on?.('close', bye);
+  }
 
   const json = (res, code, body) => {
     if (typeof send === 'function') return send(res, code, body);
@@ -248,6 +333,54 @@ export function createForkNative(ctx, { send } = {}) {
     { path: '/space3d/api/pure', get: q => ai.pureSet(q.get('id') || q.get('session') || '__default__', q.get('on') !== '0') },
     { path: '/space3d/api/pure/state', get: q => ai.pureGet(q.get('id') || q.get('session') || '__default__') },
     { path: '/space3d/api/preview', get: q => ai.preview({ id: q.get('id') }) },
+
+    // ---------------- 风格库：大量免费风格 / 真识别 / 多选挂载 ----------------
+    // 不是插件、不需要市场下载；实体化在引擎里，入口收进官方「全部功能」。
+    { path: '/lora', page: 'lora.html' },
+    { path: '/generate', page: 'generate.html' },
+    { path: '/lora/api/catalog', get: q => library.catalog(q) },
+    { path: '/lora/api/state', get: () => library.state() },
+    { path: '/lora/api/download', get: q => library.download(q) },
+    { path: '/lora/api/remove', get: q => library.remove(q) },
+    { path: '/lora/api/select', get: q => library.select(q) },
+    { path: '/lora/api/scale', get: q => library.scale(q) },
+    { path: '/lora/api/pin', get: q => library.pin(q) },
+    { path: '/lora/api/instruction', get: q => library.instruction(q) },
+    { path: '/lora/api/events', stream: (req, res, q) => mediaStream(req, res, q) },
+    // 多源：公开平台 + 开源索引仓库，按需解析，不逐条预下载、不把权重塞进 APK。
+    { path: '/lora/api/sources', get: () => library.sources() },
+    { path: '/lora/api/set-tier', get: q => library.setTier(q) },
+    { path: '/lora/api/probe', get: q => library.probe() },
+    { path: '/lora/api/search', get: q => library.online(q) },
+    { path: '/lora/api/lookup', get: q => library.lookup(q) },
+    { path: '/lora/api/import', get: q => library.importLocal(q) },
+    // AI 端专属：fetch 会真等下载+识别+落盘完成才返回，不是提交回执。
+    { path: '/lora/api/fetch', get: q => library.downloadAndWait(q) },
+    { path: '/lora/api/clear', get: q => { q.set('clear', '1'); return library.select(q); } },
+    { path: '/lora/api/annotate', get: q => library.annotate(q) },
+    { path: '/lora/api/view/asset', binary: q => library.viewAsset(q) },
+    { path: '/lora/api/recognition', get: q => {
+        const row = library.mounted().find(x => x.id === q.get('id'));
+        return row?.recognition ? { ok: true, id: row.id, name: row.name, recognition: row.recognition }
+          : { ok: false, code: 'not-mounted', text: '这个风格还没下载识别，或识别已失败' };
+      } },
+    { path: '/lora/api/ai-steps', get: () => library.aiSteps() },
+    // 环境自检：页面加载自动读，引擎也定时自动重测；这个路由不要求用户点击。
+    { path: '/lora/api/environment', get: () => envSnapshot || autoEnvironment() },
+    { path: '/lora/api/environment/refresh', get: () => autoEnvironment() },
+    { path: '/lora/ai/tools', get: () => loraAi.schema() },
+    { path: '/lora/ai/status', get: () => loraAi.status() },
+    { path: '/lora/ai/call', get: q => loraAi.call(q.get('name'), q.get('args')) },
+    { path: '/lora/ai/recent', get: () => ({ ok: true, frames: loraAi.recent() }) },
+
+    // ---------------- 生成图片：能力协商 / 按请求传 loras / 本机预览 ----------------
+    { path: '/media/api/capabilities', get: () => generator.capabilities() },
+    { path: '/media/api/engines', get: () => generator.engines() },
+    { path: '/media/api/engines/probe', get: () => { generator.probeEngines(); return { ok: true, started: true, note: '引擎启动已自动探测；此处只触发一次真重测，不要求用户点按钮' }; } },
+    { path: '/media/api/catalog', get: () => generator.catalogCompat() },
+    { path: '/media/api/generate', get: q => generator.generate(q) },
+    { path: '/media/api/status', get: q => generator.status(q) },
+    { path: '/media/api/asset', binary: q => generator.asset(q) },
   ];
 
   const table = new Map(routes.map(r => [PREFIX + r.path, r]));
@@ -264,6 +397,9 @@ export function createForkNative(ctx, { send } = {}) {
     '/space3d/api/modules/save', '/space3d/api/modules/clear', '/space3d/api/modules/combine',
     '/space3d/api/modules/workflow', '/space3d/api/checkpoint/resume',
     '/ai/call', '/space3d/api/pure',
+    '/lora/api/download', '/lora/api/fetch', '/lora/api/import', '/lora/api/annotate',
+    '/lora/api/select', '/lora/api/clear', '/lora/api/remove', '/lora/api/scale',
+    '/lora/api/pin', '/lora/ai/call',
   ]);
   let flushTimer = null, lastActiveId = null;
   function flushCheckpoints(reason = 'auto') {
@@ -291,7 +427,22 @@ export function createForkNative(ctx, { send } = {}) {
       if (r.stream) { r.stream(req, res, q); return true; }
       if (r.css) { css(res, r.css); return true; }
       if (r.page) { page(res, r.page); return true; }
+      if (r.binary) {
+        const b = r.binary(q);
+        if (!b) { json(res, 404, { ok: false, error: 'asset-not-found' }); return true; }
+        res.writeHead(200, { 'content-type': b.mime, 'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff' });
+        res.end(b.buf);
+        return true;
+      }
       const body = r.get(q);
+      // 在线源探测 / 搜索是异步的；返回 Promise 时等它落定再回写，
+      // 不把同步路由模型改成全局 async，避免影响既有 40+ 条路由。
+      if (body && typeof body.then === 'function') {
+        body.then(b => json(res, 200, b))
+            .catch(e => json(res, 502, { ok: false, error: String(e?.message ?? e) }));
+        return true;
+      }
       json(res, 200, body);
       if (WRITABLE.has(r.path)) {
         // create 这类无 id 的写路由，用返回体里的 id 定位刚建的空间，
@@ -375,6 +526,32 @@ export function createForkNative(ctx, { send } = {}) {
           '不要让用户自己填指示词，也不要另做一套界面。',
           '当单轮输出达到模型上限时：系统会在 1~3 秒内准备好带记忆的续接计划，',
           '「全部功能 → 连续文本输出」里可一键接上下一轮；不要丢上下文、不要另起总结。',
+          '【风格库】用户要「按某个风格生图」时，不要自己编一个 LoRA、也不要把成品写成 json 代码块。',
+          '用户会在「全部功能 → 图像与风格 → 风格库」下载并挂上风格，然后只写一句画面指示词（/image 加指示词）；风格与强度由服务端注入。',
+          '风格由服务端在生成请求里自动注入（支持 loras 的端点会真传权重），不依赖你支持工具调用，也不要让用户手填端点或 Key。',
+          '若用户问有哪些风格，让他去风格库看；若生成被拒（缺少端点 / 端点不支持 loras），按返回的错误如实说，不要改写成「已生成」。',
+          '【风格库补充】用户说的「颜色风格」就是 LoRA 权重本身，不是提示词标签：青橙、粉紫、胶片、低饱和、吉卜力、赛璐璐等都是可挂载的 LoRA。',
+          '目录是索引不是权重本体；引擎按 Hugging Face Hub、开源清单仓库 loras.json、Civitai 公开 LoRA 等源按需解析直链，下载后过许可门、真识别与质量门才挂载。',
+          '用户或你可以自行上传 .safetensors：把工作区相对路径交给 /lora/api/import，走同一套识别与校验，不要弹系统文件选择器。',
+          '每个 LoRA 的强度可在 0.1–1.0 之间以 0.1 精度调节（例如 0.7），这就是真正传给图像服务的 strength；不要自己编一个权重数字，也不要把它写成提示词。',
+          '只选开放许可（CC0 / CC-BY / OpenRAIL / Apache / MIT 等）的条目；标「需确认」的不自动挂载，如实告诉用户。',
+          '【风格库 · AI 端专属工具】你另有 11 个实体工具（lora.state / find / fetch / import / annotate / use /',
+          'clear / erase / scale / instruction / probe），清单在 $DSH_HOME/skills/yuanbao-lora/SKILL.md 与 tools.json。',
+          '用户说「找个某风格 / 帮我下载 / 挂上」时：用 lora.find 找候选，再用 lora.fetch 下载——',
+          '它会真等下载、许可门、真识别、落盘全部完成才返回，拿到结果再回一句中文；严禁只回「已提交」或吐一段 JSON。',
+          '也可以你自己把 .safetensors 放到工作区，再 lora.import 存进本机风格库，用户端实时看到。',
+          '下载完可用 lora.annotate 写备注并上传风格视图图片（工作区相对路径），图片经真识别后用户端卡片立刻显示、直接能用。',
+          '【严禁】把触发词、rank、alpha、推荐权重、权重文件名写给用户，也不要要求用户填触发词——',
+          '用户只做三件事：勾风格、调强度、写一句画面指示词。风格与强度由服务端注入，触发词只在引擎内部补。',
+          '用户擦掉 / 换风格时用 lora.use off / lora.clear / lora.erase；生成时引擎每次现读当前选择，旧风格零残留。',
+          '出图引擎已真正接入两条可用路径：本机 stable-diffusion.cpp sd-server（直接读本地 .safetensors，结构化 lora 字段生效），或 fal.ai FLUX.1 [dev] LoRA（按请求传可访问 URL + scale）。引擎由启动自动真探测选出，用户不需要点按钮、不需要手填 endpoint。',
+          '第三条是通用图像端点，只出基础图、不声明支持 LoRA：挂了风格会明确拒绝，绝不拼触发词冒充生效。',
+          '用户自行导入的本地文件没有服务端可访问引用，托管引擎用不了、本机 sd-server 可以；如实说，不要骗。',
+          '没有 FAL_KEY、没探测到本机 sd-server、也没有通用端点时，如实说「未接入出图引擎」，不要假装出图。',
+          '【先查环境再回答】用户问「有没有本地 / 支不支持下载 / 能不能挂载 / 为什么之前说不行」时，',
+          '第一步必须调 lora.env（自动真探测，不需要用户点按钮），按 layers / items / blocking / summary 如实答；',
+          '严禁凭印象说「本机部署不支持 / 我这边没法挂载」，也严禁把没闭环的层包装成「全部可用」。',
+          '引擎启动自动自检、状态变化自动推页面，用户端看到的也是这份真实结果，不是假 UI。',
         ].join('\n'),
       });
     }
@@ -413,13 +590,74 @@ export function createForkNative(ctx, { send } = {}) {
   // 教学写进 $DSH_HOME/skills/，引擎里的 AI 直接可读，不依赖插件页。
   ai.register(ctx);
   ai.installSkill();
+  loraAi.register(ctx);
+  loraAi.installSkill();
+
+  // 环境自检：启动立刻跑一次，之后每 15 秒自动真测一次。
+  // 状态变化才推 SSE，页面不用点任何按钮就能看到「AI 到底有没有在调、链路通不通」。
+  autoEnvironment();
+  const envTimer = setInterval(() => { if (!disposed) autoEnvironment(); }, 15000);
+  if (typeof envTimer?.unref === 'function') envTimer.unref();
+  let envRefreshTimer = null;
+  onAiActivity = () => {
+    if (disposed || envRefreshTimer) return;
+    envRefreshTimer = setTimeout(() => {
+      envRefreshTimer = null;
+      if (!disposed) autoEnvironment();
+    }, 400);
+    if (typeof envRefreshTimer?.unref === 'function') envRefreshTimer.unref();
+  };
+
+  // 对话里直接发 /image 加一句指示词：宿主暴露命令注册就真接上；
+  // 没暴露就如实跳过（「生成图片」页始终可用），不假装对话一定能用。
+  try {
+    const cmds = ctx.commands;
+    if (cmds && typeof cmds.register === 'function') {
+      cmds.register({
+        name: 'image',
+        description: '按当前选中风格生成图片；风格由服务端注入，不依赖模型工具调用',
+        input: { attachments: false },
+        execute: async (input) => {
+          try {
+            const raw = String(input?.text ?? input?.args ?? '');
+            const text = raw.replace(/^\/image\s*/, '').trim();
+            // 用户只要挂了风格、写一句指示词就能出图；风格与强度由服务端注入。
+            // 「固定到对话」只是让这个行为在所有会话恒定的开关，不是前置条件。
+            const st = library.state();
+            const hasStyles = (st.ids || []).length > 0;
+            if (!st.pinned && !hasStyles && !/风格\s*=/.test(raw)) {
+              return { ok: false, text: '请先在「全部功能 → 风格库」选好并下载风格，之后在对话里直接发 /image 加上你的指示词即可；也可以直接用「生成图片」页。' };
+            }
+            const clean = text
+              .replace(/风格\s*=\s*[\w,-]+/, '')
+              .replace(/强度\s*=\s*[\d./]+/, '')
+              .replace(/^[\s·,]+/, '').trim();
+            const r = generator.generate(new URLSearchParams({ prompt: clean }));
+            return {
+              ok: r.ok, rid: r.rid,
+              text: r.ok
+                ? '已开始生成（' + r.rid + '）。实时状态与成图在「全部功能 → 生成图片」；完成后图片写进工作区 generated/，回复里可直接引用。'
+                : '未生成：' + r.text,
+            };
+          } catch (e) {
+            return { ok: false, text: '生成指令执行失败：' + String(e?.message ?? e) };
+          }
+        },
+      });
+    }
+  } catch { /* 宿主未暴露命令注册：如实跳过，不影响主链路 */ }
 
   return {
     handle,
     dispose() {
       if (!disposed) flushCheckpoints('dispose'); // 引擎退出前把最后进度写盘
       disposed = true;
+      clearInterval(envTimer);
+      if (envRefreshTimer) { clearTimeout(envRefreshTimer); envRefreshTimer = null; }
+      for (const r of mediaListeners) { try { r.end?.(); } catch { /* 退出阶段不阻断 */ } }
+      mediaListeners.clear();
       try { ai.dispose(); } catch { /* 退出阶段不阻断 */ }
+      try { loraAi.dispose(); } catch { /* 退出阶段不阻断 */ }
       try { offSession?.(); } catch { /* 宿主没返回取消器时忽略 */ }
       spaces.clear(); studios.clear();
     },

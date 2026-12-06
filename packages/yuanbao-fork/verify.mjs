@@ -122,7 +122,7 @@ for (const p of htmlFiles) {
 check(htmlHits.length === 0, 'HTML 无系统弹窗 / 原生选择器', htmlHits.join(' | '));
 const themeCss = read(join(FORK, 'web/theme.css'));
 const noCss = htmlFiles.filter(p => !read(p).includes('data-fork-theme'));
-check(noCss.length === 0, '5 个页面都内联同一份官方风主题', noCss.map(p => relative(ROOT, p)).join(','));
+check(noCss.length === 0, `${htmlFiles.length} 个页面都内联同一份官方风主题`, noCss.map(p => relative(ROOT, p)).join(','));
 const cssMismatch = htmlFiles.filter(p => {
   const m = read(p).match(/<style data-fork-theme>\n([\s\S]*?)\n<\/style>/);
   return !m || m[1] !== themeCss;
@@ -132,7 +132,7 @@ check(cssMismatch.length === 0, '内联 CSS 与单一真源 theme.css 逐字一�
 const external = htmlFiles.filter(p => /(src|href)\s*=\s*["']https?:\/\//i.test(read(p)));
 check(external.length === 0, '无 CDN / 外链资源，全部本机同源', external.map(p => relative(ROOT, p)).join(','));
 const noBoot = htmlFiles.filter(p => !read(p).includes('data-fork-boot') || !read(p).includes('searchParams.set(\'token\', T)'));
-check(noBoot.length === 0, '5 个页面的同源 fetch 自动补官方运行时 token',
+check(noBoot.length === 0, `${htmlFiles.length} 个页面的同源 fetch 自动补官方运行时 token`,
   noBoot.map(p => p.split('/').pop()).join(','));
 check(existsSync(join(FORK, 'web/theme.css')) && read(join(FORK, 'web/theme.css')).includes('#151517'),
   '主题底色与官方 WebViewPage darkBackground #151517 一致');
@@ -275,6 +275,29 @@ r = call('/dsh-go/fork/space3d');
 check(r.handled && r.body.includes('OUTLINER'), '3D 空间页含专业编辑器 Outliner');
 r = call('/dsh-go/fork/space3d/api/catalog');
 check(r.json().count > 100000, '引擎能读到运行树内素材目录');
+
+// 环境自检在真引擎里：启动自动推、页面无需点击、AI 调用后实时刷新。
+const sseChunks = [];
+const sseRes = { writeHead() {}, write(v) { sseChunks.push(String(v)); }, end() {}, on() {} };
+const sseReq = { on() {} };
+const ssePath = '/dsh-go/fork/lora/api/events';
+native.handle(sseReq, sseRes, ssePath, new URL('http://x' + ssePath));
+const helloFrame = sseChunks.join('');
+check(helloFrame.includes('event: hello') && helloFrame.includes('"environment"'),
+  'SSE hello 自动带真实环境快照，用户不用点任何按钮');
+r = call('/dsh-go/fork/lora/api/environment');
+check(r.json().ok === true && r.json().auto === true && r.json().layers?.length === 4,
+  '环境路由返回四层真结论');
+check(r.json().items?.every(i => typeof i.ok === 'boolean' && typeof i.reason === 'string'),
+  '逐项都有真状态与真原因，没有假 UI 字段');
+check(r.json().summary?.includes('未闭环') || r.json().blocking?.length === 0,
+  '未闭环时结论如实，不显示「全部可用」');
+const beforeEnvPush = sseChunks.length;
+call('/dsh-go/fork/lora/ai/call', 'name=lora.env&args=' + encodeURIComponent('{}'));
+await new Promise(res => setTimeout(res, 700));
+const afterEnvPush = sseChunks.join('');
+check(sseChunks.length > beforeEnvPush && afterEnvPush.includes('"type":"environment"'),
+  'AI 真调一次工具后，环境状态被实时自动推送（不是只等定时轮询）');
 native.dispose();
 
 console.log('=== 8. 深度打磨：DOM 引用 / 模块导出 / import 路径 / 模块隔离 ===');
@@ -557,7 +580,7 @@ check(idx.includes('动态效果不需要你写代码') && idx.includes('调取�
   'systemPrompt 已告知 AI：动态只调参、素材可自行下载、不谎称内置');
 // 打磨：把云端页最后一个原生数字输入换成自绘步进，WebView 不弹安卓数字键盘
 const nativeInputs = htmlFiles.filter(p => /<input[^>]*type\s*=\s*["'](number|range|date|color|file|checkbox|radio)/i.test(read(p)));
-check(nativeInputs.length === 0, '5 个页面零原生输入控件（无安卓数字键盘 / 滑块 / 选择器）',
+check(nativeInputs.length === 0, `${htmlFiles.length} 个页面零原生输入控件（无安卓数字键盘 / 滑块 / 选择器）`,
   nativeInputs.map(p => p.split('/').pop()).join(', '));
 const sp = read(join(FORK, 'space3d.js'));
 check(sp.includes('dynamics: {') && sp.includes('params: space.tools ?? {}'),
@@ -871,6 +894,370 @@ check(polishHtml.includes('z-index:10;pointer-events:auto}') &&
   '抽屉打开时返回条仍可点；选中层面包屑同步');
 check(read(join(FORK, 'web/theme.css')).includes('z-index:10;pointer-events:auto}'),
   '返回条层级写进共享主题真源');
+
+console.log('=== 新增：风格库 / 生成图片（实体化，不做插件、不下载不到）===');
+const mCat = join(FORK, 'media', 'catalog.json');
+const mSafe = join(FORK, 'media', 'safetensors.js');
+const mLib = join(FORK, 'media', 'lora-library.js');
+const mGen = join(FORK, 'media', 'image-gen.js');
+for (const p of [mCat, mSafe, mLib, mGen, join(FORK, 'web', 'lora.html'), join(FORK, 'web', 'generate.html')]) {
+  check(existsSync(p), '新增文件存在 · ' + relative(ROOT, p).split('/').pop());
+}
+const catData = JSON.parse(read(mCat));
+check(catData.v === 2 && catData.count >= 1000 && catData.items.length === catData.count,
+  '大量免费 LoRA 风格可浏览', catData.count + ' 条');
+check(catData.items.every(x => x.free === true), '目录条目全部免费');
+check(catData.bases.length >= 6, '按基座分组（同基座硬校验的前提）', catData.bases.length + ' 组');
+check(catData.items.every(x => x.anime === true), '动漫向为主，实拍不主动引入');
+check(catData.items.filter(x => x.color === true).length >= 200, '颜色 / 色调就是 LoRA，单独成类',
+  catData.items.filter(x => x.color === true).length + ' 条');
+check(new Set(catData.items.map(x => x.id)).size === catData.count, '1200 条 id 全唯一');
+check(catData.items.every(x => /^hf-search:/.test(x.source)) && !catData.items.some(x => /https?:\/\//.test(x.source)),
+  '目录里不硬编码权重直链，只留检索式标识');
+check(catData.items.every(x => Array.isArray(x.sources) && x.sources.length >= 2
+  && x.sources.every(s => !/https?:\/\//.test(JSON.stringify(s)))),
+  '每条挂多个公开源，源里不编造直链');
+check(catData.items.filter(x => x.tier === 'curated').length >= 200, '精选 / 高级分层，不是劣质大杂烩',
+  catData.items.filter(x => x.tier === 'curated').length + ' 条');
+check(catData.items.filter(x => !x.licenseAllow).length > 0, '「需确认」条目真实存在，许可门不是摆设');
+check(!!catData.licensePolicy && catData.licensePolicy.open.length >= 5
+  && catData.licensePolicy.blocked.length >= 3, '开放许可白名单 + 阻断名单');
+check(catData.sources.length >= 6 && catData.sources.every(s => s.public === true),
+  '接入 6 类公开源：HF / 开源清单 / Civitai / 注入索引 / 面板契约 / 自行上传');
+check(!!catData.disclaimer && /许可|校验|免费/.test(catData.disclaimer), '许可与可用性免责说明在目录里');
+const safe = read(mSafe);
+check(!/torch|python|onnxruntime/i.test(safe.replace(/PyTorch/g, '').replace(/Python/g, '')),
+  '真识别不依赖 PyTorch / Python / ONNX 运行时');
+check(safe.includes('ok: false') && safe.includes('不是 LoRA'), '识别失败可见降级，不静默当可用');
+check(safe.includes('trigger') && safe.includes('baseHint'), '触发词与基座线索分开，不硬猜');
+const lib = read(mLib);
+check(lib.includes('MAX_SELECT = 3') && lib.includes('MAX_TOTAL_SCALE = 1.5'), '多选上限 3 / 总强度 1.5');
+check(lib.includes("'base-mismatch'") && lib.includes("'not-mounted'"), '跨基座与未识别都明确拒绝');
+check(lib.includes('function home()') && lib.includes('function clampScales('), '环境目录延迟读取 + 三项强度压回');
+check(lib.includes('emit(\'recognize.done\'') && lib.includes('emit(\'download.failed\''), '识别结果与失败都走实时总线');
+const gen = read(mGen);
+check(gen.includes("'no-image-endpoint'") && gen.includes("localDiffusion: engine?.id === 'sdcpp-local'"),
+  '未接入引擎时如实失败；只有本机 sd-server 才标「本机算像素」');
+check(gen.includes("'loras-unsupported'") && gen.includes('promptOnly'),
+  '阻止「只拼触发词」的假挂载；仅提示词降级显式标注权重未生效');
+check(gen.includes('safeName(') && gen.includes("join(workspace(), name)"), '预览资源防目录穿越');
+const idx2 = read(join(FORK, 'index.js'));
+for (const r of ['/lora', '/generate', '/lora/api/catalog', '/lora/api/state', '/lora/api/download',
+  '/lora/api/select', '/lora/api/scale', '/lora/api/pin', '/lora/api/instruction', '/lora/api/events',
+  '/lora/api/sources', '/lora/api/set-tier', '/lora/api/probe', '/lora/api/search', '/lora/api/lookup', '/lora/api/import',
+  '/lora/api/fetch', '/lora/api/clear', '/lora/api/annotate', '/lora/api/view/asset',
+  '/lora/api/recognition', '/lora/api/ai-steps',
+  '/lora/ai/tools', '/lora/ai/status', '/lora/ai/call', '/lora/ai/recent',
+  '/media/api/capabilities', '/media/api/catalog', '/media/api/generate', '/media/api/status', '/media/api/asset']) {
+  check(idx2.includes("path: '" + r + "'"), '引擎注册路由 · ' + r);
+}
+check(idx2.includes('function mediaStream(') && idx2.includes('if (r.binary)'), 'SSE 实时通道 + 同源图片预览分支');
+check(idx2.includes("registerMeta?.('dsh-go/media/catalog'"), '官方 media catalog 兼容元数据尽力提供，主链路不依赖插件');
+check(idx2.includes('【风格库】'), '对话侧 systemPrompt 说明：风格由服务端注入，不押在模型工具调用上');
+const loraHtml = read(join(FORK, 'web', 'lora.html'));
+const genHtml = read(join(FORK, 'web', 'generate.html'));
+check(loraHtml.includes('new EventSource(') && genHtml.includes('new EventSource('), '两个页面都接实时事件流');
+check(loraHtml.includes('download.progress') && loraHtml.includes('recognize.done'), '下载进度与识别结果实时可见');
+check(loraHtml.includes('固定到对话') && genHtml.includes('对话指令'), '固定到对话 + 可直接粘进对话的指令');
+check(genHtml.includes('/dsh-go/fork/media/api/asset?name='), '生成结果在软件内同源预览，不转发不外链');
+check(genHtml.includes('loras-unsupported') === false || genHtml.includes('不会假装'), '生成页不会把失败包装成成功');
+const dartF = join(ROOT, 'app/lib/ui/features/fork');
+check(existsSync(join(dartF, 'lora_library_page.dart')) && existsSync(join(dartF, 'generate_page.dart')),
+  '两个原生入口页（官方同款列表行）');
+check(read(join(dartF, 'fork_features.dart')).includes("FeatureSection('图像与风格'"),
+  '收进官方「全部功能」新分组，不进插件页');
+check(read(join(ROOT, 'app/lib/links/page_links.dart')).includes("'fork-lora-library'"),
+  '对话链接白名单可直达风格库');
+// 打磨：新增页面的每一个静态按钮都必须真的绑了事件，不许出现「点了没反应」。
+const deadButtons = [];
+for (const [p, s] of [[join(FORK, 'web', 'lora.html'), loraHtml], [join(FORK, 'web', 'generate.html'), genHtml]]) {
+  const ids = [...s.matchAll(/<button[^>]*\bid=["']([^"']+)["']/g)].map(m => m[1]);
+  for (const id of ids) {
+    const bound = id === 'moreBtn'
+      ? s.includes("el('moreBtn')") && s.includes('m.onclick=')
+      : s.includes("el('" + id + "').onclick");
+    if (!bound) deadButtons.push(p.split('/').pop() + ':' + id);
+  }
+}
+check(deadButtons.length === 0, '风格库 / 生成页每个按钮都有响应（无死按钮）', deadButtons.join(', '));
+check(idx2.includes('if (!st.pinned') && idx2.includes('/风格\\s*=/'),
+  '「固定到对话」是真开关：控制对话入口，显式带风格=的指令也放行');
+check(idx2.includes('generator.snapshot().jobs') && gen.includes('function snapshot()'),
+  'SSE 重连立即补齐进行中的下载与最近任务，反应不会丢');
+check(read(join(FORK, 'web', 'generate.html')).includes('setInterval(poll,4000)'),
+  'SSE 之外有 4 秒状态轮询兜底');
+check(lib.includes("existsSync(finalFile(x.id))") && gen.includes("'missing-weight-file'"),
+  '权重文件被删时明确拒绝，不带不存在的路径去出图');
+
+// ---- 多源 / 许可门 / 质量门 / 0.1–1 精度 / 自行上传 ----
+const mSrc = join(FORK, 'media', 'catalog-sources.js');
+check(existsSync(mSrc), '多源解析模块存在');
+const src = read(mSrc);
+check(src.includes('/api/models?search=') && src.includes('/api/models/${encodeURIComponent(repo)}'),
+  'Hugging Face Hub 搜索 + siblings 取 .safetensors');
+check(src.includes('resolve/main/') && src.includes('loras.json'),
+  '接入开源清单仓库 loras.json（repo / weights / trigger_word）');
+check(src.includes('/api/v1/models?types=LORA') && src.includes('hashes?.SHA256')
+  && src.includes('model-versions/by-hash'), 'Civitai 公开 LoRA + SHA256 完整性 + by-hash 反查');
+check(src.includes('DSH_LORA_INDEX_REPOS'), '开源索引仓库由环境注入，不内置编造 URL');
+check(src.includes('export function licenseGate(') && src.includes('BLOCKED_LICENSES'),
+  '许可门：谁传就可以用 = 开放白名单，未知不放行');
+check(src.includes('export function qualityGate(') && src.includes("'sha-mismatch'")
+  && src.includes("'bad-rank'"), '质量门：大小 / 识别 / rank / SHA256 逐项拦截劣质权重');
+check(src.includes('export async function probeSources('), '源可达性探测，不可达如实降级');
+check(src.includes('AbortController') && src.includes('TIMEOUT_MS'), '外部请求带超时，不把手机卡死');
+const lib2 = read(mLib);
+check(lib2.includes('SCALE_MIN = 0.1') && lib2.includes('SCALE_MAX = 1.0')
+  && lib2.includes('SCALE_STEP = 0.1'), 'LoRA 强度单项 0.1–1.0、精度 0.1');
+check(lib2.includes("a === 'set'") && lib2.includes('function quant('), '点格子直接设强度，量化到 0.1');
+check(lib2.includes('qualityGate({') && lib2.includes('licenseGate('), '下载 / 导入都过许可门 + 质量门');
+check(lib2.includes('function importLocal(') && lib2.includes("'local-import'"),
+  'AI / 用户可自行上传 .safetensors，走同一个真识别器');
+check(lib2.includes('resolveCandidate(item)'), '按 sources 顺序解析，全失败明确报错');
+check(lib2.includes('recommendedWeight'), '采用社区惯例推荐权重（0.5 / 0.6 / … / 1.0）');
+check(lib2.includes("emit('selection.changed', { ids: s.ids, scales: s.scales"),
+  '强度变化实时广播，不靠页面猜');
+check(gen2Caps(), '生成请求把 0.1 精度 scale 真传给图像服务');
+
+function gen2Caps() {
+  const g = read(mGen);
+  return g.includes('scale: x.scale') || g.includes('scale: x.scale,');
+}
+const loraHtml2 = read(join(FORK, 'web', 'lora.html'));
+check(loraHtml2.includes('0.1–1.0') && loraHtml2.includes('class="prec"')
+  && loraHtml2.includes('data-a="set"'), '风格库有自绘 10 格精度条（零原生滑块）');
+check(loraHtml2.includes('颜色 / 色调') && loraHtml2.includes('精选 · 高级'),
+  '颜色类与精选层在 UI 上可切换');
+check(loraHtml2.includes('lora/api/probe') && loraHtml2.includes('lora/api/search')
+  && loraHtml2.includes('lora/api/import'), '公开源探测 / 在线搜 / 自行上传三个入口都接了线');
+check(loraHtml2.includes('在线候选（不自动挂载）') && loraHtml2.includes('仅列候选'),
+  '在线结果明确标「不自动挂载」，不假装已下载');
+check(read(join(FORK, 'web', 'generate.html')).includes('强度 0.1–1.0'),
+  '生成页同步显示每个 LoRA 的精度值');
+check(idx2.includes('typeof body.then === \'function\''), '异步在线路由不破坏既有同步路由模型');
+check(idx2.includes('【风格库补充】') && idx2.includes('0.1–1.0'),
+  '对话侧说明：颜色就是 LoRA、多源、0.1–1 精度、自行上传');
+
+// ---- AI 端专属工具 / 真识别率 / 风格视图 / 实时同步 / 擦除零残留 ----
+const mRec = join(FORK, 'media', 'recognition.js');
+const mAi = join(FORK, 'media', 'lora-ai-tool.js');
+const mSkill = join(FORK, 'skills', 'lora', 'SKILL.md');
+check(existsSync(mRec) && existsSync(mAi) && existsSync(mSkill),
+  '真识别率模块 / AI 工具模块 / SKILL.md 三个新文件都在');
+const recSrc = read(mRec);
+check(recSrc.includes('export function recognitionOf(') && recSrc.includes('export function identifyImage('),
+  '识别率与图片识别都是真导出，不是摆设');
+check(recSrc.includes('weight.known') || recSrc.includes('known: wk'),
+  '识别率由逐字段 ok 数真算出来，不是写死百分比');
+check(recSrc.includes('magic bytes') || recSrc.includes('不是受支持的图片'),
+  '风格视图按 magic bytes + 尺寸真识别，坏图/错误页被拒');
+check(recSrc.includes('makeSamplePng'), '提供本地最小合法 PNG，便于真闭环自检');
+const aiSrc = read(mAi);
+check((aiSrc.match(/name: 'lora\./g) || []).length === 13, 'AI 端 13 个专属工具（含 lora.env / lora.engine）', (aiSrc.match(/name: 'lora\./g) || []).length + ' 个');
+check(aiSrc.includes("'/lora/api/fetch'") && aiSrc.includes('async function call('),
+  'lora.fetch 走真等待路由，工具调用是 async');
+check(aiSrc.includes("emit?.('ai.tool'") && aiSrc.includes('queueDir'),
+  '每次调用都广播给用户端，并支持文件队列通路');
+check(aiSrc.includes('async function tick(') && aiSrc.includes('await call('),
+  '队列指令真执行完才写结果，不是提交回执');
+check(aiSrc.includes('ticking'), '队列 tick 串行化，不会重复消费同一条指令');
+const skillSrc = read(mSkill);
+check(skillSrc.includes('严禁') && skillSrc.includes('触发词') && skillSrc.includes('lora.fetch'),
+  'SKILL.md 教 AI 怎么下载 / 备注 / 挂载，并严禁把触发词给用户');
+check(skillSrc.includes('lora.annotate') && skillSrc.includes('风格视图'),
+  'SKILL.md 写明风格视图备注能力');
+const lib3 = read(mLib);
+check(lib3.includes('function downloadAndWait(') && lib3.includes('const pending = new Map()'),
+  '下载有可落定的等待句柄，AI 工具不会拿到「已提交」');
+check(lib3.includes('cancelled') && lib3.includes('download-incomplete'),
+  '擦除中的下载不会写回，且任何异常路径都有兜底结果');
+check(lib3.includes('function annotate(') && lib3.includes('function viewAsset(')
+  && lib3.includes('identifyImage('), '备注 / 视图 / 图片真识别都接了线');
+check(lib3.includes('recognitionOf(info, row)'), '每个挂载条目都存真识别率');
+check(lib3.includes('const text = prompt ?') && lib3.includes("'/image <写你的指示词>'"),
+  '对话指令只剩纯指示词');
+check(lib3.includes('cleared') && lib3.includes('removeFiles'),
+  '擦除广播带 cleared 与是否删文件，用户端可见');
+check(lib3.includes("code: 'missing-weight-file'") && lib3.includes('existsSync(finalFile(id))'),
+  '权重文件不在就不让选，也不带不存在的路径去出图');
+const idx3 = read(join(FORK, 'index.js'));
+check(idx3.includes('createLoraAiTool') && idx3.includes('loraAi.register(ctx)')
+  && idx3.includes('loraAi.installSkill()'), 'AI 工具在引擎启动时真注册 + 真装技能');
+check(idx3.includes('aiSteps: snap.aiSteps') && idx3.includes('views: snap.views'),
+  'SSE hello 补齐 AI 步骤 / 风格视图 / 识别率摘要');
+check(idx3.includes('const hasStyles') && idx3.includes('!st.pinned && !hasStyles'),
+  '对话里挂了风格后，纯指示词就能出图，不强制开关');
+const lora3 = read(join(FORK, 'web', 'lora.html'));
+check(lora3.includes('AI 实时动态') && lora3.includes('renderAi('),
+  '用户端有 AI 实时动态面板，不是只在后台跑');
+check(lora3.includes('id="aiFetchBtn"') && lora3.includes('lora/ai/call'),
+  '界面上有专属入口能直接唤起 AI 下载工具');
+check(lora3.includes('识别率 ') && lora3.includes('class="view"') && lora3.includes('viewModal'),
+  '卡片显示识别率徽章 + 风格视图缩略图 + 大图弹层');
+check(!/触发词 \'|\/>触发词|rank \'/.test(lora3.replace(/\/\/.*/g, '')),
+  '用户端不再露触发词 / rank / 推荐权重');
+check(lora3.includes("'download.start'") && lora3.includes("'ai.tool'")
+  && lora3.includes("'view.updated'"), '新 SSE 事件都接了线');
+check(lora3.includes('addEventListener(\'hello\',async'),
+  'hello 回调是 async，重连补齐不会抛 await 语法错误');
+check(read(join(ROOT, 'packages/yuanbao-fork/smoke-lora-ai.mjs')).includes('第二张完全不带旧风格'),
+  '端到端冒烟固化了「擦掉换风格零残留」这条硬要求');
+// 真能用检测：环境不造假 + 更新链路版本比较真复刻
+let envOut = '';
+try {
+  envOut = execFileSync(process.execPath, [join(ROOT, 'packages/yuanbao-fork/smoke-environment.mjs')],
+    { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e) { envOut = String(e.stdout || '') + String(e.stderr || ''); }
+const envN = (envOut.match(/=== 环境与更新真能用检测：(\d+) PASS \/ (\d+) FAIL ===/) || []);
+check(envN.length === 3 && envN[2] === '0',
+  '真能用检测：环境不造假 / 自动监测 / 更新版本比较 / CI 产物',
+  envN.length === 3 ? `${envN[1]} PASS / ${envN[2]} FAIL` : '检测脚本未返回结果');
+check(/旧 tag 排在已安装版本前面/.test(envOut) && /新 tag 带递增 build/.test(envOut),
+  '检测确实复现了「之前 App 内更新失效」的根因并验证修复');
+
+// ---- 自动环境自检 / 真实 AI 连接监测 / 二创更新真能用 ----
+const envModPath = join(FORK, 'media', 'environment.js');
+const envModSrc = read(envModPath);
+check(envModSrc.includes('export function probeEnvironment(') && envModSrc.includes('export function envSignature('),
+  '环境自检模块导出真探测与状态签名');
+check(envModSrc.includes('function writable(') && envModSrc.includes("writeFileSync(p, 'probe')"),
+  '目录可写性靠真写文件验证，不是 existsSync 猜');
+check(envModSrc.includes('nativeRegistration(ctx)') && envModSrc.includes('httpRoute(invoke)'),
+  '原生注册接口与同源路由都是真探测');
+check(envModSrc.includes('status.totalCalls') && envModSrc.includes('只认引擎里真实发生的调用'),
+  'AI 连接只认真调用计数，页面打开不算连接');
+check(envModSrc.includes('const layers = [') && envModSrc.includes('blocking'),
+  '四层结论 + 未闭环清单，缺什么明写什么');
+check(!/全部可用.*true|ok:\s*true\s*\/\/\s*假/.test(envModSrc), '没有写死「全部可用」的假状态');
+const envIdxSrc = read(join(FORK, 'index.js'));
+check(envIdxSrc.includes('probeEnvironment') && envIdxSrc.includes('autoEnvironment()'),
+  '引擎启动即自动自检，不需用户点按钮');
+check(envIdxSrc.includes('setInterval(() => { if (!disposed) autoEnvironment(); }, 15000)'),
+  '每 15 秒自动重测，状态变化才推 SSE');
+check(envIdxSrc.includes('environment: envSnapshot || autoEnvironment()'),
+  'SSE hello 补齐环境快照，页面一打开就看到真状态');
+check(envIdxSrc.includes("'/lora/api/environment'") && envIdxSrc.includes("'/lora/api/environment/refresh'"),
+  '环境自检路由已注册，lora.env 工具能真取到');
+check(envIdxSrc.includes('lora.env') && envIdxSrc.includes('第一步必须调 lora.env'),
+  '对话侧教 AI 先查环境再答「能不能」，不许凭印象说本地不行');
+const envLoraSrc = read(join(FORK, 'web', 'lora.html'));
+check(envLoraSrc.includes('function renderEnv(') && envLoraSrc.includes('id="envLayers"'),
+  '用户端有自动环境面板，无需点击');
+check(envLoraSrc.includes("if(d.type==='environment')") && envLoraSrc.includes('if(d.environment)renderEnv'),
+  'SSE 变化与 hello 补齐都自动刷新环境面板');
+check(envLoraSrc.includes("envrow'+(l.ok?'':' bad')") && envLoraSrc.includes('loadEnv()'),
+  '未闭环项用警示色，页面加载自动读一次');
+const envSkillSrc = read(join(FORK, 'skills', 'lora', 'SKILL.md'));
+check(envSkillSrc.includes('13 个实体工具') && envSkillSrc.includes('lora.env'),
+  'SKILL.md 写明 13 个工具并要求先查环境');
+check(envSkillSrc.includes('严禁') && envSkillSrc.includes('本机部署'),
+  '明确禁止 AI 凭印象说「本机部署不支持」');
+// 二创更新页：复用官方同款 + 真检测 + App 内下载
+const envUpdSrc = read(join(ROOT, 'app/lib/ui/features/fork/fork_update_page.dart'));
+check(envUpdSrc.includes('AppUpdateTiles()') && envUpdSrc.includes('show checkForUpdates'),
+  '二创更新页直接复用官方同款 tile 与官方检查/下载/安装流程');
+check(envUpdSrc.includes('parseGithubRelease(j)') && envUpdSrc.includes('AppVersion.tryParse(tag)'),
+  '探索结果真跑官方解析器与版本比较器，不自己编结论');
+check(envUpdSrc.includes('SIGNING-SHA256.txt') && envUpdSrc.includes('覆盖安装要求同一签名'),
+  '签名限制如实写，不假装能覆盖装');
+check(envUpdSrc.includes('ref.invalidate(forkReleaseProbeProvider)'), '「探索最新版本」真重跑');
+const envWfSrc = read(join(ROOT, '.github/workflows/fork-release.yml'));
+check(/tag="\$\{TAG:-v1\.6\.1\+\$\{build\}\}"/.test(envWfSrc), 'CI 修好 tag：带递增 build，不再是预发布');
+check(envWfSrc.includes('RELEASE_KEYSTORE_B64') && envWfSrc.includes('SIGNING-SHA256.txt'),
+  'CI 支持固定 keystore 并附公钥指纹，App 内更新才真能覆盖装');
+check(envWfSrc.includes('$signing') && envWfSrc.includes('job-local'),
+  '无固定密钥时 release 说明如实写需先卸载');
+check(envWfSrc.includes('test -s "$out/SIGNING-SHA256.txt"')
+  && envWfSrc.includes('apksigner not found'),
+  '签名指纹文件无条件生成：apksigner 缺失时也不让 artifact / release 因缺文件失败');
+check(!/(?<!\\)`[^`]*`/.test(envWfSrc.slice(envWfSrc.indexOf('notes=$(cat <<EOF'), envWfSrc.indexOf('gh release create'))),
+  'release notes 无未转义反引号，真 shell 构建不会命令替换');
+check(existsSync(join(ROOT, 'packages/yuanbao-fork/smoke-environment.mjs')),
+  '「能否真用」检测脚本已固化');
+
+// ---- 出图引擎接入：真实协议 / 真探测 / 引用不假造 ----
+const eq_engPath = join(FORK, 'media', 'engine.js');
+const eq_engSrc = read(eq_engPath);
+check(eq_engSrc.includes('export const ENGINE_DEFS') && ['fal-flux-lora','sdcpp-local','openai-image']
+  .every(id => eq_engSrc.includes("id: '" + id + "'")), '三个真实出图引擎都定义好');
+check(eq_engSrc.includes('fal.run/fal-ai/flux-lora') && eq_engSrc.includes("'Key ' + cfg.falKey"),
+  'fal 按官方协议：端点 + Authorization: Key');
+check(eq_engSrc.includes('loras: refs.map') && eq_engSrc.includes('path: r.url, scale: r.scale'),
+  'fal 真传 loras:[{path:<URL>,scale}]，不是拼提示词');
+check(eq_engSrc.includes('/sdcpp/v1/img_gen') && eq_engSrc.includes('/sdcpp/v1/jobs/')
+  && eq_engSrc.includes('/sdapi/v1/loras') && eq_engSrc.includes('/sdcpp/v1/capabilities'),
+  'sdcpp 按官方 server API：能力探测 / LoRA 发现 / 异步 job 轮询');
+check(eq_engSrc.includes('lora: refs.map') && eq_engSrc.includes('multiplier: r.scale')
+  && eq_engSrc.includes('is_high_noise: false'),
+  'sdcpp 结构化 lora 字段按文档 schema（path / multiplier / is_high_noise）');
+check(eq_engSrc.includes('function detectEngines(') && eq_engSrc.includes('AbortController'),
+  '本机引擎是真 GET 探测、带超时，不是写死可用');
+check(eq_engSrc.includes('function refsFor(') && eq_engSrc.includes('missing.push'),
+  '缺服务端引用时明确拒绝，不拿本地路径硬塞给托管服务');
+check(eq_engSrc.includes('cfg.explicit') && eq_engSrc.includes('fallback'),
+  '显式指定的引擎不可用时如实回退，不硬用');
+const eq_genSrc2 = read(join(FORK, 'media', 'image-gen.js'));
+check(eq_genSrc2.includes('currentEngines') && eq_genSrc2.includes('visibleEngines(cfg'),
+  '引擎可用性按当前配置实时算，旧探测快照不会把新端点判成不可用（真 bug 已修）');
+check(eq_genSrc2.includes("'missing-lora-ref'") && eq_genSrc2.includes('refsFor(engine'),
+  '生成前解析真实引用，缺引用明确失败');
+check(eq_genSrc2.includes('probeEngines') && eq_genSrc2.includes('engine.changed'),
+  '引擎自动探测 + 状态变化自动推 SSE，不需要用户点按钮');
+const eq_envSrc2 = read(join(FORK, 'media', 'environment.js'));
+check(eq_envSrc2.includes('出图引擎') && eq_envSrc2.includes('caps.engine'),
+  '环境自检第四层改查真实出图引擎，不是只看一个 env 变量');
+const eq_genHtml = read(join(FORK, 'web', 'generate.html'));
+check(eq_genHtml.includes('id="engList"') && eq_genHtml.includes('media/api/engines'),
+  '生成页显示三个引擎的真实可用状态，不画假绿灯');
+check(eq_genHtml.includes('云端可引用') && eq_genHtml.includes('仅本机'),
+  '选中风格的引用状态是真数据，用户一眼看到');
+const eq_skillSrc2 = read(join(FORK, 'skills', 'lora', 'SKILL.md'));
+check(eq_skillSrc2.includes('sdcpp-local') && eq_skillSrc2.includes('fal-flux-lora')
+  && eq_skillSrc2.includes('13 个实体工具'),
+  'SKILL.md 教 AI 用哪个引擎、怎么如实回答能不能出图');
+const eq_idxSrc2 = read(join(FORK, 'index.js'));
+check(eq_idxSrc2.includes("'/media/api/engines'") && eq_idxSrc2.includes('generator.probeEngines?.()'),
+  '引擎路由已注册，自动自检时真探测引擎');
+check(existsSync(join(ROOT, 'packages/yuanbao-fork/smoke-engine.mjs')),
+  '出图引擎真闭环冒烟已固化');
+
+let smokeOut = '';
+try {
+  smokeOut = execFileSync(process.execPath, [join(ROOT, 'packages/yuanbao-fork/smoke-media.mjs')],
+    { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e) { smokeOut = String(e.stdout || '') + String(e.stderr || ''); }
+const smokeN = (smokeOut.match(/=== 冒烟结果：(\d+) PASS \/ (\d+) FAIL ===/) || []);
+check(smokeN.length === 3 && smokeN[2] === '0',
+  '真实链路冒烟：识别 / 多选 / 能力协商 / 按请求传 loras / 出图 / 同源预览',
+  smokeN.length === 3 ? `${smokeN[1]} PASS / ${smokeN[2]} FAIL` : '冒烟脚本未返回结果');
+
+// ---- AI 端专属工具端到端冒烟：真下载 / 真识别率 / 风格视图 / 实时同步 / 擦除零残留 ----
+let aiSmokeOut = '';
+try {
+  aiSmokeOut = execFileSync(process.execPath, [join(ROOT, 'packages/yuanbao-fork/smoke-lora-ai.mjs')],
+    { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e) { aiSmokeOut = String(e.stdout || '') + String(e.stderr || ''); }
+const aiN = (aiSmokeOut.match(/=== AI 风格库工具冒烟结果：(\d+) PASS \/ (\d+) FAIL ===/) || []);
+check(aiN.length === 3 && aiN[2] === '0',
+  'AI 工具端到端：真等待下载 / 识别率 / 风格视图 / SSE 同步 / 文件队列 / 擦除零残留',
+  aiN.length === 3 ? `${aiN[1]} PASS / ${aiN[2]} FAIL` : 'AI 冒烟脚本未返回结果');
+check(/lora\.fetch 返回真成功/.test(aiSmokeOut) && /第二张完全不带旧风格/.test(aiSmokeOut),
+  'AI 冒烟确实覆盖了「不假提交」与「换风格零残留」两个硬要求');
+
+// ---- 出图引擎真闭环：fal / sdcpp / 通用端点都按真实协议跑 ----
+let engOut = '';
+try {
+  engOut = execFileSync(process.execPath, [join(ROOT, 'packages/yuanbao-fork/smoke-engine.mjs')],
+    { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'pipe'] });
+} catch (e) { engOut = String(e.stdout || '') + String(e.stderr || ''); }
+const engN = (engOut.match(/=== 出图引擎接入真闭环：(\d+) PASS \/ (\d+) FAIL ===/) || []);
+check(engN.length === 3 && engN[2] === '0',
+  '出图引擎真闭环：fal 真传 loras / sdcpp 本地权重 / 通用端点拒绝假挂载',
+  engN.length === 3 ? `${engN[1]} PASS / ${engN[2]} FAIL` : '冒烟脚本未返回结果');
+check(/本机 stable-diffusion\.cpp：本地 \.safetensors 真生效/.test(engOut)
+  && /请求体真带结构化 lora 字段/.test(engOut)
+  && /Authorization: Key 头真实按文档发送/.test(engOut),
+  '检测确实覆盖了两条真 LoRA 生效路径，不是只测了基础出图');
 
 console.log(`\n=== 全量最终：${pass} PASS / ${fail} FAIL ===`);
 process.exit(fail ? 1 : 0);

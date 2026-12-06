@@ -1,0 +1,612 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>风格库</title><style data-fork-theme>
+/* Yuanbao fork 内置页面主题 · 专业 3D 编辑器视觉
+   参照 Blender Layout 工作区（3D 视图 / 大纲 / 属性 / 时间轴）、
+   three.js editor（Toolbar + Sidebar 分族 + Viewport.Info）与
+   移动端 touch-first 编辑器（100dvh / safe-area / 44px 触摸目标 / 按需重绘）。
+   与 DSH Go 官方 WebViewPage 深色底一致 (#151517)，16px 圆角、1px 线、
+   玻璃卡片、线性图标语义。不使用任何 Material 阴影 / ripple / 原生控件。
+   5 个页面共用这一份，保证 UI 完全统一。 */
+:root{
+  color-scheme:dark;
+  --bg:#151517;            /* 官方 WebViewPage darkBackground */
+  --card:#1e1f27;
+  --card-2:#22242e;
+  --line:#2c2e39;
+  --line-soft:#252732;
+  --fg:#eef0f6;
+  --fg-2:#c8cad6;
+  --mut:#9a9dad;
+  --mut-2:#6f7280;
+  --acc:#a9b6ff;
+  --acc-ink:#151517;
+  --ok:#8fd6b4;
+  --warn:#e3bd7a;
+  --err:#e79a9a;
+  --axis-x:#e79a9a;--axis-y:#8fd6b4;--axis-z:#a9b6ff;
+  --r-lg:16px; --r-md:12px; --r-sm:9px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+  --safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;width:100%;height:100%;background:var(--bg);color:var(--fg)}
+body{font:13px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
+button,input,textarea{font:inherit;color:inherit}
+button{-webkit-appearance:none;appearance:none;background:none;border:0;cursor:pointer;
+       min-height:32px;min-width:32px;touch-action:manipulation}
+input[type=text],input[type=number],textarea{
+  background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:8px 10px;outline:none;width:100%;font-size:12px}
+input:focus,textarea:focus{border-color:var(--acc)}
+input::placeholder,textarea::placeholder{color:var(--mut-2)}
+
+/* 官方风格的按钮：纯色胶囊，无阴影、无波纹 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+     background:var(--acc);color:var(--acc-ink);border-radius:var(--r-md);
+     padding:8px 13px;font-weight:600;font-size:12px;white-space:nowrap}
+.btn:active{opacity:.82}
+.btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn.ghost.on{background:var(--card-2);border-color:var(--acc);color:var(--acc)}
+.btn.sm{padding:6px 10px;font-size:11px;border-radius:var(--r-sm)}
+.btn:disabled{opacity:.4;cursor:default}
+
+.card{background:rgba(30,31,39,.88);border:1px solid var(--line);
+      border-radius:var(--r-lg);padding:12px;backdrop-filter:blur(18px);
+      -webkit-backdrop-filter:blur(18px)}
+.card.tight{padding:9px}
+.card h2{font-size:10.5px;color:var(--mut);font-weight:600;margin:0 0 9px;
+         letter-spacing:.08em;text-transform:uppercase}
+.tag{display:inline-flex;align-items:center;gap:5px;background:var(--card-2);
+     border:1px solid var(--line);border-radius:999px;padding:3px 9px;
+     font-size:10.5px;color:var(--mut);margin:3px 4px 3px 0;white-space:nowrap}
+.tag.on{color:var(--acc);border-color:var(--acc)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--mut-2);flex:none}
+.dot.ok{background:var(--ok)}.dot.now{background:var(--acc)}
+.muted{color:var(--mut)}.mono{font-family:var(--mono);font-size:11px}
+pre{background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);
+    padding:9px;font-size:10.5px;color:var(--mut);white-space:pre-wrap;
+    word-break:break-all;margin:0;max-height:180px;overflow:auto;font-family:var(--mono)}
+.row{display:flex;gap:8px;align-items:center;margin:7px 0}.row>*{flex:1;min-width:0}
+.bar{height:5px;background:#121317;border-radius:5px;overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+
+/* ---------- 专业 3D 编辑器骨架：满屏铺满，绝不露黑底 ---------- */
+.editor{position:relative;display:grid;width:100%;height:100vh;height:100dvh;
+  grid-template-areas:"top top top" "left view right" "left timeline right";
+  grid-template-columns:236px minmax(0,1fr) 268px;
+  grid-template-rows:52px minmax(0,1fr) 108px;
+  padding-top:var(--safe-t);padding-bottom:var(--safe-b);
+  padding-left:var(--safe-l);padding-right:var(--safe-r);
+  background:var(--bg)}
+.top{grid-area:top;display:flex;align-items:center;gap:5px;padding:0 10px;
+     border-bottom:1px solid var(--line);background:rgba(21,21,23,.96);
+     overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
+.top::-webkit-scrollbar{display:none}
+.top .brand{font-size:12px;font-weight:700;letter-spacing:.02em;margin-right:4px;white-space:nowrap}
+.top .sep{width:1px;height:18px;background:var(--line);flex:none;margin:0 2px}
+/* 次要工具默认收进「更多」，首屏不杂；点开后横向排开 */
+.top .aux{display:none}
+.top.more-open .aux{display:inline-flex;align-items:center;gap:5px}
+.left{grid-area:left;border-right:1px solid var(--line);background:rgba(25,26,32,.96);
+      overflow-y:auto;overflow-x:hidden;padding:10px;min-height:0}
+.right{grid-area:right;border-left:1px solid var(--line);background:rgba(25,26,32,.96);
+       overflow-y:auto;overflow-x:hidden;padding:10px;min-height:0}
+.view{grid-area:view;position:relative;min-width:0;min-height:0;overflow:hidden;
+      background:linear-gradient(180deg,#26283a 0%,#1c1e2b 46%,#15161e 100%)}
+.timeline{grid-area:timeline;border-top:1px solid var(--line);background:rgba(25,26,32,.96);
+          display:flex;flex-direction:column;min-height:0;padding:7px 10px}
+.view canvas{display:block;width:100%;height:100%;touch-action:none;
+             background:transparent}
+
+/* 视口 HUD */
+.hud{position:absolute;display:flex;gap:6px;align-items:center;pointer-events:none}
+.hud.tl{top:10px;left:10px}.hud.tr{top:10px;right:10px}.hud.bl{bottom:10px;left:10px}
+.hud .pill{background:rgba(30,31,39,.86);border:1px solid var(--line);
+  border-radius:var(--r-sm);padding:5px 9px;font-size:10.5px;color:var(--mut);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.hud.bl .pill{font-family:var(--mono);font-size:9.5px}
+/* 视图辅助：三轴 gizmo（Blender / three.js ViewHelper） */
+.gizmo{position:absolute;right:12px;bottom:12px;width:66px;height:66px;
+       border:1px solid var(--line);border-radius:50%;background:rgba(30,31,39,.72);
+       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);pointer-events:none}
+.gizmo i{position:absolute;left:50%;top:50%;height:1.5px;width:24px;transform-origin:0 0;opacity:.95}
+.gizmo i.x{background:var(--axis-x);transform:rotate(-18deg)}
+.gizmo i.y{background:var(--axis-y);transform:rotate(-90deg)}
+.gizmo i.z{background:var(--axis-z);transform:rotate(32deg)}
+.gizmo b{position:absolute;font-size:9px;font-weight:700;font-family:var(--mono)}
+.gizmo .gx{right:5px;top:24px;color:var(--axis-x)}
+.gizmo .gy{left:28px;top:2px;color:var(--axis-y)}
+.gizmo .gz{left:4px;bottom:9px;color:var(--axis-z)}
+
+/* 缩放 / 视图停靠条：完全自绘，44px 触摸目标，双指也能缩放 */
+.dock{position:absolute;right:12px;top:50%;transform:translateY(-50%);
+      display:flex;flex-direction:column;gap:6px;z-index:5}
+.dock button{width:40px;height:40px;border-radius:var(--r-md);
+  border:1px solid var(--line);background:rgba(30,31,39,.9);color:var(--fg-2);
+  font-size:15px;font-weight:700;backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);display:flex;align-items:center;justify-content:center}
+.dock button:active{border-color:var(--acc);color:var(--acc)}
+.dock .zlabel{font-size:9.5px;font-family:var(--mono);color:var(--mut);
+  text-align:center;letter-spacing:.02em}
+/* 视图预设：正 / 侧 / 45° / 顶 */
+.viewbar{position:absolute;left:10px;bottom:44px;display:flex;gap:4px;z-index:5}
+.viewbar button{min-width:44px;height:32px;padding:0 8px;border-radius:var(--r-sm);
+  border:1px solid var(--line);background:rgba(30,31,39,.88);color:var(--mut);font-size:10.5px}
+.viewbar button.on{border-color:var(--acc);color:var(--acc)}
+
+/* 层级树 / 属性 */
+.tree{display:flex;flex-direction:column;gap:2px}
+.tree .node{display:flex;align-items:center;gap:7px;padding:7px;border-radius:var(--r-sm);
+            border:1px solid transparent;font-size:11.5px;color:var(--fg-2);text-align:left;width:100%}
+.tree .node:active{background:var(--card-2)}
+.tree .node.sel{background:var(--card-2);border-color:var(--acc);color:var(--fg)}
+.tree .node .idx{font-family:var(--mono);font-size:10px;color:var(--mut-2);width:16px}
+.tree .node .redo{font-size:9.5px;color:var(--warn)}
+.prop{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:11px;color:var(--mut)}
+.gcard{margin-bottom:8px;background:rgba(30,31,39,.9);border:1px solid var(--line);
+       border-radius:var(--r-md);overflow:hidden}
+.ghead{width:100%;display:flex;align-items:center;justify-content:space-between;
+       padding:9px 10px;font-size:11px;color:var(--fg-2);text-align:left}
+.ghead:active{background:var(--card-2)}
+.ghead .gm{font-size:10px;color:var(--mut-2);font-family:var(--mono)}
+.gbody{padding:2px 10px 8px;border-top:1px solid var(--line-soft);max-height:min(46vh,420px);overflow-y:auto}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.channels{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.channels .tag{font-size:9.5px;padding:2px 7px}
+.mini{background:var(--card-2);border:1px solid var(--line);border-radius:999px;
+      padding:4px 9px;font-size:10.5px;color:var(--mut)}
+.mini.on{border-color:var(--acc);color:var(--acc)}
+.tool{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:10.5px}
+.tool .tl{flex:1;min-width:0;color:var(--fg-2)}
+.segs{display:flex;gap:3px;flex-wrap:wrap}
+.slider{position:relative;width:96px;height:22px;border:1px solid var(--line);
+  border-radius:6px;background:#121317;overflow:hidden;flex:none}
+.slider i{display:block;height:100%;background:rgba(169,182,255,.28)}
+.slider b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:9.5px;font-family:var(--mono);color:var(--fg)}
+.swatch{width:26px;height:22px;border-radius:6px;border:1px solid var(--line);flex:none}
+.vec{display:flex;gap:3px}
+.num{background:var(--card-2);border:1px solid var(--line);border-radius:6px;
+  padding:3px 6px;font-size:9.5px;font-family:var(--mono)}
+.frames{display:flex;gap:3px;align-items:center;height:22px;flex:none}
+.frames i{flex:1;height:8px;border-radius:3px;background:#282a35;border:1px solid var(--line-soft)}
+.frames i.on{background:var(--acc);border-color:var(--acc)}
+.feed{flex:1;min-height:0;overflow-y:auto;margin-top:6px;font-size:10.5px;color:var(--mut)}
+.feed .e{display:flex;gap:8px;padding:2px 0;border-bottom:1px solid var(--line-soft)}
+.feed .e b{font-family:var(--mono);font-size:9.5px;color:var(--mut-2);flex:none}
+.feed .e span{flex:1;min-width:0}
+
+/* 实时步骤浮层 */
+.float{position:absolute;left:12px;top:48px;width:min(300px,calc(100% - 24px));
+  background:rgba(30,31,39,.94);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:10px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:6}
+.float.hide,.capsule.hide{display:none}
+.float .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.float .head b{font-size:11px}
+.float .feed{max-height:132px}
+.compose{display:flex;gap:6px;margin-top:7px}
+.compose input{flex:1}
+.capsule{position:absolute;left:12px;top:48px;z-index:6;
+  background:rgba(30,31,39,.94);border:1px solid var(--line);border-radius:999px;
+  padding:7px 12px;font-size:10.5px;color:var(--acc)}
+
+/* 返回条 / 面包屑 / 状态反馈：自绘，不弹系统 Toast */
+.backbar{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;
+  gap:7px;padding:0 10px;background:rgba(21,21,23,.9);border-bottom:1px solid var(--line-soft);
+  z-index:10;pointer-events:auto}
+.backbar .back{min-width:44px;height:28px;border-radius:var(--r-sm);border:1px solid var(--line);
+  background:var(--card-2);color:var(--fg-2);font-size:11px;display:flex;align-items:center;
+  justify-content:center;gap:4px}
+.backbar .crumb{font-size:10.5px;color:var(--mut);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;flex:1}
+.backbar .crumb b{color:var(--fg-2);font-weight:600}
+.statusbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  max-width:calc(100% - 28px);padding:7px 13px;border-radius:999px;
+  background:rgba(34,36,46,.96);border:1px solid var(--acc);color:var(--fg);
+  font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  opacity:0;transition:opacity .18s;pointer-events:none;z-index:9}
+.statusbar.show{opacity:1}
+.scrim{position:absolute;inset:0;background:rgba(10,11,15,.5);z-index:8;display:none}
+.scrim.on{display:block}
+
+/* 简单页（云端 / 风格 / 连续输出 / 工作台）：官方列表卡片流 */
+.simple{height:100vh;height:100dvh;overflow-y:auto;padding:16px 16px 32px;
+        background:var(--bg);-webkit-overflow-scrolling:touch}
+.simple .head{margin:0 0 4px;font-size:20px;font-weight:700}
+.simple .sub{color:var(--mut);font-size:11.5px;margin:0 0 16px}
+.simple .card{margin:0 0 12px;background:rgba(30,31,39,.9)}
+.simple .list{display:flex;align-items:center;gap:10px;padding:9px 0;
+              border-bottom:1px solid var(--line-soft)}
+.simple .list:last-child{border-bottom:0}
+.simple .list .ico{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:center;flex:none;color:var(--acc)}
+.simple .list .t{flex:1;min-width:0}
+.simple .list .t b{display:block;font-size:12px;font-weight:600}
+.simple .list .t span{display:block;color:var(--mut);font-size:10.5px;line-height:1.45}
+.simple .note{color:var(--mut-2);font-size:10.5px;margin-top:9px;line-height:1.55}
+
+/* 窄屏：三栏变抽屉，中间视口永远满宽、铺满，不挤不露黑 */
+@media screen and (max-width:900px){
+  .editor{grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"top" "view" "timeline"}
+  .left,.right{position:absolute;top:52px;bottom:0;width:min(292px,86vw);z-index:9;
+    transform:translateX(-102%);transition:transform .22s ease;
+    box-shadow:none;border:1px solid var(--line)}
+  .right{left:auto;right:0;transform:translateX(102%);border-left:1px solid var(--line)}
+  .left.open{transform:translateX(0)}
+  .right.open{transform:translateX(0)}
+  .timeline{grid-area:timeline;height:96px}
+  .dock{right:8px}.dock button{width:40px;height:40px}
+  .gizmo{width:56px;height:56px;right:8px;bottom:8px}
+}
+@media screen and (max-width:420px){
+  .top{padding:0 7px;gap:4px}
+  .top .brand{font-size:11px}
+  .btn.sm{padding:6px 8px;font-size:10.5px}
+  .viewbar{bottom:40px}
+  .float{top:42px}
+}
+/* 横屏 / 平板：更宽的电脑视角 */
+@media screen and (min-width:901px) and (max-width:1400px){
+  .editor{grid-template-columns:248px minmax(0,1fr) 284px}
+}
+@media screen and (min-width:1401px){
+  .editor{grid-template-columns:276px minmax(0,1fr) 320px;grid-template-rows:54px minmax(0,1fr) 124px}
+}
+
+/* 纯净模式：工具全部隐藏，只留画布与实时步骤；自绘控件，无任何原生 UI。 */
+body.pure .left,body.pure .right,body.pure .frames,body.pure .top .btn:not(#pureBtn){display:none!important}
+body.pure .top{background:transparent;border-color:transparent}
+body.pure .float{opacity:.88;backdrop-filter:blur(10px)}
+body.pure .hud{opacity:.9}
+body.pure #cv{width:100%}
+body.pure .dock,body.pure .viewbar,body.pure .backbar{display:none}
+</style></head><body>
+<div id="app">
+ <header id="top">
+  <button id="backBtn" class="btn" aria-label="返回">‹ 返回</button>
+  <div class="ttl"><b>风格库</b><span id="sub">免费 LoRA 风格索引 · 下载识别后挂载</span></div>
+  <button id="pinBtn" class="btn acc">固定到对话：关</button>
+  <span id="live" class="dot">● 实时</span>
+ </header>
+ <div id="filters">
+  <div id="baseChips" class="chips"></div>
+  <div id="kindChips" class="chips"></div>
+  <div id="tierChips" class="chips"></div>
+  <input id="q" type="text" placeholder="搜动漫画风 / 颜色 / 名字">
+  <button id="sortBtn" class="btn">按评分</button>
+  <button id="probeBtn" class="btn">检查公开源</button>
+  <button id="aiFetchBtn" class="btn acc">AI 帮我下载</button>
+ </div>
+ <div id="filters2">
+  <input id="onlineQ" type="text" placeholder="搜公开平台（HF / Civitai / 开源清单）">
+  <button id="onlineBtn" class="btn">在线搜</button>
+  <input id="importPath" type="text" placeholder="自行上传：工作区相对路径 .safetensors">
+  <button id="importBtn" class="btn">导入识别</button>
+ </div>
+ <main id="main">
+  <section id="grid" class="grid"></section>
+  <aside id="side">
+   <div class="card"><div class="ch">已选风格 <span id="selCount">0 / 3</span></div>
+     <div id="selList" class="sellist"></div>
+     <div class="m" id="scaleNote">强度 0.1–1.0 · 精度 0.1 · 点格子直接设值</div>
+     <div class="row"><button id="clearBtn" class="btn">清空</button><button id="goBtn" class="btn acc">去生成 →</button></div>
+   </div>
+   <div class="card"><div class="ch">对话指令预览</div><div id="instr" class="mono">选好风格后这里给出可直接粘进对话的指令</div>
+     <button id="copyBtn" class="btn">复制指令</button></div>
+   <div class="card"><div class="ch">接入的公开源 <span id="srcState">待检查</span></div>
+     <div id="srcList" class="srclist"><span class="m">点「检查公开源」看可达性；目录本身离线可浏览</span></div></div>
+   <div class="card"><div class="ch">在线候选（不自动挂载）</div><div id="onlineList" class="srclist"><span class="m">在线结果只列候选，下载仍要过许可门 + 真识别</span></div></div>
+   <div class="card"><div class="ch">环境与连接 <span id="envState">自动检测中</span></div>
+     <div id="envLayers" class="srclist"><span class="m">引擎启动自动真探测，不需要点任何按钮</span></div>
+     <div id="envAi" class="m" style="margin-top:6px"></div>
+     <details id="envDetails" style="margin-top:6px"><summary class="m" style="cursor:pointer">逐项真探测结果</summary>
+       <div id="envItems" class="srclist" style="margin-top:5px"></div></details></div>
+   <div class="card"><div class="ch">AI 实时动态 <span id="aiState">就绪</span></div><div id="aiList" class="srclist"><span class="m">AI 每次下载 / 识别 / 备注 / 挂载都会实时出现在这里</span></div></div>
+   <div class="card"><div class="ch">实时事件 <span id="evtState">待连接</span></div><div id="log" class="log"></div></div>
+  </aside>
+ </main>
+ <div id="viewModal" style="display:none;position:fixed;inset:0;z-index:50;background:rgba(8,9,12,.92);padding:calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b));flex-direction:column;gap:10px">
+  <div style="display:flex;align-items:center;gap:8px"><b id="viewTitle" style="flex:1;font-size:14px;color:var(--fg)">风格视图</b><button id="viewClose" class="btn">关闭</button></div>
+  <img id="viewImg" alt="风格视图" style="flex:1;min-height:0;object-fit:contain;width:100%;border:1px solid var(--line);border-radius:var(--r-md);background:var(--card)">
+  <div id="viewNote" class="m" style="font-size:11px;color:var(--mut)"></div>
+ </div>
+ <footer id="foot"><span id="tip">勾风格 → 调强度 → 只写一句指示词；AI 可自己下载并存进本机，你实时看到每一步</span></footer>
+</div>
+<style>
+#app{height:100dvh;display:flex;flex-direction:column;padding:calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l));gap:7px;background:var(--bg)}
+#top{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.ttl{display:flex;flex-direction:column;flex:1;min-width:0}.ttl b{font-size:15px}.ttl span{font-size:11px;color:var(--mut)}
+.btn{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 10px;color:var(--fg-2);font-size:12px;min-height:36px}
+.btn.acc{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.dot{font-size:11px;color:var(--ok);white-space:nowrap}
+#filters,#filters2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:0 0 auto}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11px;color:var(--mut);background:var(--card);min-height:32px}
+.chip.on{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+#q,#onlineQ,#importPath{flex:1;min-width:130px}
+#main{flex:1;display:grid;grid-template-columns:1fr 300px;gap:8px;min-height:0}
+@media(max-width:720px){#main{grid-template-columns:1fr;grid-template-rows:1fr auto}#side{max-height:40dvh;overflow:auto}}
+#grid{overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:7px;align-content:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px;display:flex;flex-direction:column;gap:7px}
+.card .n{font-size:13px;font-weight:600;color:var(--fg)}
+.card .m{font-size:10px;color:var(--mut);line-height:1.5}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:10px;color:var(--acc);margin-right:4px}
+.badge.warn{color:var(--warn);border-color:var(--warn)}
+.badge.color{color:#e6b3e0;border-color:#6b4a68}
+.badge.cur{color:var(--ok);border-color:var(--ok)}
+.card .act{display:flex;gap:5px;margin-top:auto}.card .act .btn{flex:1;font-size:11px;padding:5px}
+.card.ok{border-color:var(--ok)}.card.busy{border-color:var(--warn)}
+#side{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
+.ch{font-size:12px;color:var(--fg-2);display:flex;justify-content:space-between}
+.sellist{display:flex;flex-direction:column;gap:5px}
+.selitem{background:var(--card-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font-size:11px}
+.selrow{display:flex;align-items:center;gap:5px}
+.selitem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.selitem .v{font:11px var(--mono);color:var(--acc);min-width:26px;text-align:right}
+.step{border:1px solid var(--line);border-radius:5px;padding:2px 7px;background:var(--card);font-size:11px;min-height:28px}
+.prec{display:flex;gap:2px;margin-top:5px}
+.tick{flex:1;height:14px;border:1px solid var(--line);border-radius:3px;background:var(--card);min-height:14px;min-width:0;padding:0}
+.tick.on{background:var(--acc);border-color:var(--acc)}
+.row{display:flex;gap:6px}.row .btn{flex:1}
+.mono{font:11px/1.6 var(--mono);color:var(--fg-2);background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);padding:8px;word-break:break-all;max-height:110px;overflow:auto}
+.log{font:10px/1.55 var(--mono);color:var(--mut);background:#121317;border:1px solid var(--line);border-radius:var(--r-sm);padding:7px;max-height:140px;overflow:auto;white-space:pre-wrap}
+.srclist{display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto}
+.srcitem{border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 8px;font-size:10px;color:var(--fg-2);background:var(--card-2)}
+.srcitem b{color:var(--fg);font-size:11px}
+.srcitem .m{display:block;margin-top:2px}
+#foot{flex:0 0 auto;font-size:10px;color:var(--mut-2)}
+.card .view{width:100%;height:76px;object-fit:cover;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card-2);cursor:zoom-in}
+.badge.rec{color:var(--ok);border-color:var(--ok)}
+.badge.noid{color:var(--warn);border-color:var(--warn)}
+.aistep{border-left:2px solid var(--acc);padding:4px 7px;background:var(--card-2);border-radius:0 var(--r-sm) var(--r-sm) 0;font-size:10px;color:var(--fg-2)}
+.aistep.bad{border-left-color:var(--warn)}
+.aistep .m{color:var(--mut);display:block;font-size:9px;margin-top:2px}
+.envrow{border-left:2px solid var(--ok);padding:4px 7px;background:var(--card-2);border-radius:0 var(--r-sm) var(--r-sm) 0;font-size:10px;color:var(--fg-2)}
+.envrow.bad{border-left-color:var(--warn)}
+.envrow b{display:block;font-size:10px;color:var(--fg)}
+.envrow .m{color:var(--mut);display:block;font-size:9px;margin-top:2px}
+#envDetails summary{list-style:none;font-size:10px;padding:3px 0}
+#viewModal.on{display:flex!important}
+</style>
+<script data-fork-boot>
+(function(){
+  // 官方 LocalWebScreen 把运行时 token 放在页面 URL 的 ?token= 里。
+  // 同源 API 请求不会自动继承父 URL 的 query，这里统一补上，
+  // 让每个 fetch 都通过官方 connection.requestRejection，不绕开认证。
+  var T = new URLSearchParams(location.search).get('token') || '';
+  if (!T) return;
+  var f = window.fetch;
+  window.fetch = function(u, o) {
+    if (typeof u === 'string' && u.indexOf('/dsh-go/fork/') === 0) {
+      var url = new URL(u, location.origin);
+      if (!url.searchParams.has('token')) url.searchParams.set('token', T);
+      return f(url.toString(), o);
+    }
+    return f(u, o);
+  };
+})();
+</script>
+<script>
+// 页面跳转 / 卸载后，正在飞行的 fetch 回调还会继续执行；此时 document 可能已不存在。
+// 统一走哑元素，既不抛 TypeError，也不把旧页面的结果写进新页面。
+const NOOP={add:()=>{},remove:()=>{},contains:()=>false};
+const DEAD=new Proxy({}, {get:(t,k)=>k==='querySelectorAll'?()=>[]:k==='querySelector'?()=>null
+  :k==='classList'?NOOP:k==='dataset'?{}:k==='style'?{}
+  :(k==='textContent'||k==='value'||k==='innerHTML'||k==='src')?'':()=>{}, set:()=>true});
+const el=id=>{try{return document.getElementById(id)||DEAD;}catch(_){return DEAD;}};
+const T=new URLSearchParams(location.search).get('token')||'';
+let all=[],mounted=[],sel=[],scales={},pinned=false,tier='all',base='all',kind='all',byScore=true,activeJobs={},shown=90,srcInfo=[],aiSteps=[],env=null;
+const api=async p=>{const r=await fetch('/dsh-go/fork/'+p);return r.json();};
+function log(t){const d=el('log');d.textContent='['+new Date().toLocaleTimeString('zh-CN',{hour12:false})+'] '+t+'\n'+d.textContent;if(d.textContent.length>6000)d.textContent=d.textContent.slice(0,6000);}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+const KLBL={style:'动漫画风',color:'颜色',concept:'材质',character:'角色'};
+
+function renderChips(){
+ const bs=[{id:'all',short:'全部'}].concat(window.__bases||[]);
+ el('baseChips').innerHTML=bs.map(b=>'<button class="chip'+(base===b.id?' on':'')+'" data-b="'+b.id+'">'+esc(b.short)+'</button>').join('');
+ const ks=[['all','全部'],['style','动漫画风'],['color','颜色 / 色调'],['concept','材质 / 细节']];
+ el('kindChips').innerHTML=ks.map(k=>'<button class="chip'+(kind===k[0]?' on':'')+'" data-k="'+k[0]+'">'+k[1]+'</button>').join('');
+ const ts=[['all','全部'],['curated','精选 · 高级'],['community','社区']];
+ el('tierChips').innerHTML=ts.map(t=>'<button class="chip'+(tier===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('');
+ el('baseChips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{base=b.dataset.b;shown=90;renderChips();renderGrid();});
+ el('kindChips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{kind=b.dataset.k;shown=90;renderChips();renderGrid();});
+ el('tierChips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{tier=b.dataset.t;shown=90;renderChips();renderGrid();});
+}
+function visible(){
+ const q=(el('q').value||'').trim().toLowerCase();
+ let a=all.filter(x=>(base==='all'||x.base===base)&&(kind==='all'||x.kind===kind)
+   &&(tier==='all'||x.tier===tier)&&(!q||(x.name+x.slug+x.tags+x.trigger).toLowerCase().includes(q)));
+ if(byScore)a=a.slice().sort((x,y)=>y.score-x.score);else a=a.slice().sort((x,y)=>x.name.localeCompare(y.name,'zh'));
+ return a;
+}
+function recBadge(m){
+ if(!m)return '';
+ const r=m.recognition;
+ if(!r||!r.ok)return '<span class="badge noid">识别未通过</span>';
+ const p=Math.round(r.confidence*100);
+ return '<span class="badge rec">识别率 '+p+'% · '+esc(r.wLabel||'')+'</span>';
+}
+// 卡片只给用户看该看的：名字、分类、许可、评分、识别率、风格视图。
+// 触发词 / rank / alpha / 推荐权重全是引擎内部元数据，一个字都不露。
+function card(x){
+ const m=mounted.find(v=>v.id===x.id);
+ const badges='<span class="badge">'+esc(x.baseLabel)+'</span>'+
+   '<span class="badge'+(x.color?' color':'')+'">'+esc(KLBL[x.kind]||x.kind)+'</span>'+
+   (x.tier==='curated'?'<span class="badge cur">精选</span>':'')+
+   (!x.licenseAllow?'<span class="badge warn">需确认</span>':'');
+ const view=m&&m.view&&m.view.image?'<img class="view" data-view="'+esc(x.id)+'" src="'+esc(m.view.image)+(T?'?token='+encodeURIComponent(T):'')+'" alt="'+esc(x.name)+' 风格视图">':'';
+ const state=m?('已在本机 · '+esc(m.sourceId||'')+(m.view&&m.view.note?' · '+esc(m.view.note):'')):esc(x.sourceLabel);
+ return '<article class="card'+(m?' ok':'')+(activeJobs[x.id]?' busy':'')+'" data-id="'+x.id+'">'+
+  view+
+  '<div class="n">'+esc(x.name)+'</div><div class="m">'+badges+'</div>'+
+  '<div class="m">'+esc(x.tags)+'</div>'+
+  '<div class="m">'+(m?recBadge(m):'免费 · 评分 '+x.score)+'</div>'+
+  '<div class="m">'+esc(x.license)+' · 免费 · 评分 '+x.score+'</div>'+
+  '<div class="m">'+state+'</div>'+
+  '<div class="act"><button class="btn dl">'+esc(activeJobs[x.id]?activeJobs[x.id]+'%':'下载到本机')+'</button>'+
+  '<button class="btn pk">'+(sel.includes(x.id)?'擦掉':'挂上')+'</button></div></article>';
+}
+function renderGrid(){const v=visible();
+ el('grid').innerHTML=v.slice(0,shown).map(card).join('')
+   +(v.length>shown?'<button id="moreBtn" class="btn">加载更多（还有 '+(v.length-shown)+' 条）</button>':'');
+ el('sub').textContent='免费 LoRA '+all.length+' 条 · 当前筛选 '+v.length+' 条 · 已显示 '+Math.min(shown,v.length)+' 条';
+ el('grid').querySelectorAll('.card').forEach(c=>{const id=c.dataset.id;
+  c.querySelector('.dl').onclick=()=>download(id);c.querySelector('.pk').onclick=()=>pick(id);
+  const v=c.querySelector('.view');if(v)v.onclick=()=>openView(id);});
+ const m=el('moreBtn');if(m)m.onclick=()=>{shown+=90;renderGrid();};}
+async function download(id){if(activeJobs[id])return;activeJobs[id]=0;renderGrid();
+ try{const d=await api('lora/api/download?id='+encodeURIComponent(id));
+  if(!d.ok){log('下载未启动 ['+(d.code||'')+'] '+(d.text||''));delete activeJobs[id];renderGrid();return;}
+  if(d.alreadyMounted){log(id+' 已挂载');delete activeJobs[id];renderGrid();return;}
+  log('开始下载 '+id+' · 源 '+(d.sources||[]).join(' / '));}
+ catch(e){log('下载请求失败 '+e.message);delete activeJobs[id];renderGrid();}}
+async function pick(id){const d=await api('lora/api/select?id='+encodeURIComponent(id)+(sel.includes(id)?'&off=1':''));
+ if(!d.ok){log('选择被拒绝 ['+(d.code||'')+'] '+(d.text||''));return;}
+ sel=d.ids||[];scales=d.scales||scales;renderSel();renderGrid();}
+function renderSel(){
+ el('selCount').textContent=sel.length+' / 3';
+ el('selList').innerHTML=sel.length?sel.map(id=>{
+   const x=all.find(v=>v.id===id)||mounted.find(v=>v.id===id)||{name:id};
+   const v=+(scales[id]??1.0), n=Math.round(v*10);
+   const ticks=Array.from({length:10},(_,i)=>'<button class="tick'+(i+1===n?' on':'')+'" data-a="set" data-i="'+id+'" data-v="'+((i+1)/10).toFixed(1)+'" title="'+((i+1)/10).toFixed(1)+'"></button>').join('');
+   return '<div class="selitem"><div class="selrow"><span class="nm">'+esc(x.name||id)+'</span>'+
+    '<span class="v">'+v.toFixed(1)+'</span>'+
+    '<button class="step" data-a="lo" data-i="'+id+'">−</button>'+
+    '<button class="step" data-a="hi" data-i="'+id+'">+</button>'+
+    '<button class="step" data-a="rm" data-i="'+id+'">×</button></div>'+
+    '<div class="prec">'+ticks+'</div></div>';
+  }).join(''):'<div class="m">还没有选择；最多 3 个、同基座、单项 0.1–1.0 精度可调</div>';
+ el('selList').querySelectorAll('.step,.tick').forEach(b=>b.onclick=()=>setScale(b.dataset.i,b.dataset.a,b.dataset.v));}
+async function setScale(id,a,v){let u='lora/api/scale?id='+encodeURIComponent(id)+'&a='+a;
+ if(a==='set')u+='&v='+encodeURIComponent(v);
+ const d=await api(u);if(!d.ok){log('强度调整被拒绝 '+(d.text||d.code));return;}
+ scales[id]=d.scale;if(d.warning)log('提示：'+d.warning);renderSel();instr();}
+async function load(){const c=await api('lora/api/catalog');all=c.items;window.__bases=c.bases;
+ const s=await api('lora/api/state');mounted=s.mounted||[];sel=s.ids||[];scales=s.scales||{};pinned=!!s.pinned;
+ window.__tiers=c.tiers||[];window.__sources=c.sources||[];
+ el('pinBtn').textContent='固定到对话：'+(pinned?'开':'关');aiSteps=s.aiSteps||[];renderAi();renderChips();renderGrid();renderSel();instr();renderSources();loadEnv();
+ const cap=await api('media/api/capabilities');el('tip').textContent=cap.endpoint?('图像服务端点：'+cap.label+(cap.loras?' · 支持按请求传 LoRA 强度':' · 不支持 loras，会明确提示')):'未检测到图像服务端点：目录 / 下载 / 识别 / 挂载 / 强度都可用；出图会明确提示，不会假装生效';}
+function renderSources(){
+ const list=window.__sources||[];
+ if(!list.length){el('srcList').innerHTML='<span class="m">未读到源清单</span>';return;}
+ el('srcList').innerHTML=list.map(s=>{const p=srcInfo.find(x=>x.id===s.id);
+  const st=p?(p.available?'<span class="badge cur">可达</span>':'<span class="badge warn">不可达</span>'):'<span class="m">未探测</span>';
+  return '<div class="srcitem"><b>'+esc(s.label)+'</b> '+st+'<span class="m">'+esc(s.note)+(p&&p.reason?' · '+esc(p.reason):'')+'</span></div>';}).join('');}
+// 环境面板完全由引擎真探测数据驱动：不点按钮、不编「全部可用」。
+// 未闭环的层用警示色明写，页面打开 / SSE hello / 状态变化都会自动刷新。
+function renderEnv(e){
+ if(!e||!e.ok&&!e.items)return;
+ env=e;
+ const layers=e.layers||[];
+ const bad=layers.filter(x=>!x.ok).length;
+ el('envState').textContent=e.auto?'自动 · '+(bad?bad+' 项未闭环':'四层全通'):'已自检';
+ el('envLayers').innerHTML=layers.length?layers.map(l=>
+   '<div class="envrow'+(l.ok?'':' bad')+'"><b>'+(l.ok?'✓ ':'! ')+esc(l.label)+'</b>'+
+   '<span class="m">'+esc(l.text||'')+'</span></div>').join('')
+   :'<span class="m">'+esc(e.summary||'环境自检未返回结果')+'</span>';
+ const a=e.ai||{},c=e.caps||{};
+ el('envAi').textContent='AI 通路：'+esc(a.registration||'未知')+' · 真实调用 '+(a.calls||0)+' 次'+
+   (a.lastTool?' · 最近 '+esc(a.lastTool):'')+(a.active?' · 活跃':' · 暂无近期调用')+
+   ' ｜ 出图引擎：'+esc(c.engine?.label||(c.endpoint?'通用端点':'未接入'))+
+   (c.loras?' · 支持 LoRA':'')+(c.localDiffusion?' · 本机算像素':'')+
+   ' ｜ 本机权重：'+((e.weights||{}).count||0)+' 个';
+ el('envItems').innerHTML=(e.items||[]).map(i=>
+   '<div class="envrow'+(i.ok?'':' bad')+'"><b>'+(i.ok?'✓ ':'! ')+esc(i.label)+' · '+esc(String(i.value??''))+'</b>'+
+   '<span class="m">'+esc(i.reason||'')+'</span></div>').join('')||'<span class="m">无逐项结果</span>';
+ // 结论条：只说真话，绝不因为页面开着就把未闭环写成可用
+ if(bad)log('环境自检：'+(e.summary||'有未闭环项'));
+}
+async function loadEnv(){try{const e=await api('lora/api/environment');renderEnv(e);}catch(_){ /* 自检失败也由 SSE 推真失败 */ }}
+function renderAi(){
+ el('aiList').innerHTML=aiSteps.length?aiSteps.slice().reverse().map(a=>
+   '<div class="aistep'+(((a.type||'').includes('fail')||(a.type||'').includes('cleared'))?' bad':'')+'">'+esc(a.text||a.type||'事件')+
+   '<span class="m">'+esc(a.type||'event')+' · '+esc((a.at||'').slice(11,19))+'</span></div>').join('')
+   :'<span class="m">AI 每次下载 / 识别 / 备注 / 挂载都会实时出现在这里</span>';
+ el('aiState').textContent=aiSteps.length?aiSteps.length+' 步':'就绪';}
+function pushAi(text,type){aiSteps.push({text,type,at:new Date().toISOString()});if(aiSteps.length>24)aiSteps.shift();renderAi();log(text);}
+function openView(id){const m=mounted.find(x=>x.id===id);if(!m||!m.view||!m.view.image)return;
+ el('viewTitle').textContent=m.name+' · 风格视图';
+ el('viewImg').src=m.view.image+(T?'?token='+encodeURIComponent(T):'');
+ el('viewNote').textContent=(m.view.note||'AI 未写备注')+' · '+(m.view.w||'?')+'×'+(m.view.h||'?')+' · '+(m.view.mime||'');
+ el('viewModal').classList.add('on');}
+// 用户端直接触发 AI 端专属工具：真等下载完成，全过程实时可见。
+async function aiFetch(){const v=visible();if(!v.length){log('当前筛选没有可下载的风格');return;}
+ const id=v[0].id;log('已交给 AI 工具 lora.fetch：'+(v[0].name||id));
+ try{const d=await api('lora/ai/call?name=lora.fetch&args='+encodeURIComponent(JSON.stringify({id})));
+  log('AI 工具返回：'+(d.summary||(d.ok?'完成':'失败')));
+  const st=await api('lora/api/state');mounted=st.mounted||mounted;sel=st.ids||sel;scales=st.scales||scales;
+  renderGrid();renderSel();}
+ catch(e){log('AI 工具调用失败 '+e.message);}}
+async function instr(){const d=await api('lora/api/instruction');el('instr').textContent=d.text||'—';}
+async function pin(){const d=await api('lora/api/pin?on='+(pinned?0:1));pinned=!!d.pinned;el('pinBtn').textContent='固定到对话：'+(pinned?'开':'关');log('固定到对话 → '+(pinned?'开':'关')+'（服务端自动带选中风格与强度，不依赖模型工具调用）');}
+async function probe(){el('srcState').textContent='检查中';
+ try{const d=await api('lora/api/probe');srcInfo=d.sources||[];el('srcState').textContent=srcInfo.filter(x=>x.available).length+'/'+srcInfo.length+' 可达';renderSources();log('公开源探测完成');}
+ catch(e){el('srcState').textContent='失败';log('公开源探测失败 '+e.message);}}
+async function online(){const q=(el('onlineQ').value||'').trim();if(!q){log('先写在线搜索词');return;}
+ el('onlineList').innerHTML='<span class="m">正在搜公开平台…</span>';
+ try{const d=await api('lora/api/search?q='+encodeURIComponent(q)+'&base='+encodeURIComponent(base));
+  if(!d.ok){el('onlineList').innerHTML='<span class="m">未找到候选：'+(d.errors||[]).join(' | ')+'</span>';return;}
+  el('onlineList').innerHTML=(d.items||[]).map(x=>{const g=x.licenseGate||{allow:false,reason:'未判定'};
+   return '<div class="srcitem"><b>'+esc(x.title||x.repo||'候选')+'</b> '+(g.allow?'<span class="badge cur">开放许可</span>':'<span class="badge warn">需确认</span>')+
+    '<span class="m">'+esc(x.sourceId||'')+' · '+esc(x.license||'许可未声明')+'</span>'+
+    '<button class="step" data-t="'+esc(x.title||x.repo||'')+'">按名字筛目录</button></div>';}).join('')||'<span class="m">没有候选</span>';
+  el('onlineList').querySelectorAll('.step').forEach(b=>b.onclick=()=>{el('q').value=b.dataset.t;shown=90;renderGrid();log('已把候选名填进目录筛选：'+b.dataset.t);});
+  log('在线搜索完成 · '+((d.items||[]).length)+' 个候选（仅列候选，未下载、未挂载）');}
+ catch(e){el('onlineList').innerHTML='<span class="m">搜索失败：'+esc(e.message)+'</span>';}}
+async function doImport(){const p=(el('importPath').value||'').trim();if(!p){log('先填工作区相对路径');return;}
+ try{const d=await api('lora/api/import?path='+encodeURIComponent(p)+'&name='+encodeURIComponent(p.split('/').pop().replace(/\.safetensors$/i,''))+'&base='+encodeURIComponent(base==='all'?'unknown':base));
+  if(!d.ok){log('导入被拒 ['+(d.code||'')+'] '+(d.text||''));return;}
+  mounted.push(d.row);log('自行上传已识别挂载：'+d.id+' · '+d.row.summary);renderGrid();renderSel();}
+ catch(e){log('导入失败 '+e.message);}}
+function events(){const es=new EventSource('/dsh-go/fork/lora/api/events?token='+encodeURIComponent(T));
+ es.addEventListener('hello',async e=>{el('evtState').textContent='已连接';log('实时通道已连接');
+  let d;try{d=JSON.parse(e.data);}catch(_){return;}
+  if(d.ids&&d.ids.length)log('重连补齐 · 已选 '+d.ids.length+' 个风格');
+  if(d.running&&d.running.length)log('重连补齐 · 仍在下载 '+d.running.join(', '));
+  if(d.aiSteps&&d.aiSteps.length){aiSteps=d.aiSteps;renderAi();log('重连补齐 · AI 已做 '+d.aiSteps.length+' 步');}
+  if(d.mounted&&d.mounted.length){try{const st=await api('lora/api/state');
+   if(st.mounted){mounted=st.mounted;renderGrid();}}catch(_){}}
+  if(d.views)log('重连补齐 · '+d.views+' 个风格视图');
+  if(d.environment)renderEnv(d.environment);});
+ es.addEventListener('lora',async e=>{let d;try{d=JSON.parse(e.data);}catch(_){return;}
+  if(d.type==='environment'){renderEnv(d.environment);}
+  else if(d.type==='download.start'){activeJobs[d.id]=0;pushAi('AI 开始下载 '+(d.name||d.id)+' · 源 '+(d.sources||[]).join(' / '),'download.start');renderGrid();}
+  else if(d.type==='download.progress'){activeJobs[d.id]=d.pct;const c=el('grid').querySelector('[data-id="'+d.id+'"]');if(c){const b=c.querySelector('.dl');if(b)b.textContent=d.pct+'%';}}
+  else if(d.type==='recognize.done'){delete activeJobs[d.id];
+   const st=await api('lora/api/state');mounted=st.mounted||mounted;
+   pushAi(d.summaryText||('识别并挂载完成 '+d.id),'recognize.done');
+   if(d.recognition&&!d.recognition.ok)log('识别未通过：'+d.recognition.reason);
+   renderGrid();}
+  else if(d.type==='download.failed'){delete activeJobs[d.id];pushAi('下载失败 '+d.id+'：'+(d.text||d.code),'download.failed');renderGrid();}
+  else if(d.type==='ai.tool'){pushAi(d.summary||d.tool,'ai.tool'+(d.ok?'':'.bad'));
+   if(d.result&&d.result.view){const st=await api('lora/api/state');mounted=st.mounted||mounted;renderGrid();}
+   if(d.result&&d.result.ids){sel=d.result.ids;scales=d.result.scales||scales;renderSel();renderGrid();instr();}}
+  else if(d.type==='view.updated'){const st=await api('lora/api/state');mounted=st.mounted||mounted;
+   pushAi(d.text||('风格视图已更新 '+d.id),'view.updated');renderGrid();}
+  else if(d.type==='selection.changed'){sel=d.ids||sel;scales=d.scales||scales;
+   if(d.cleared&&d.cleared.length)pushAi('已擦除 '+(d.cleared.join(', '))+(d.removeFiles?'（含本地文件）':'（文件留着复用）'),'selection.cleared');
+   if(d.warning)log('提示：'+d.warning);renderSel();renderGrid();instr();}
+  else if(d.type==='gen.state'){log('生成 '+d.rid+' → '+d.state+(d.text?' · '+d.text:''));}
+  else if(d.type==='gen.done'){log('生成完成 '+d.rid+' · '+(d.path||''));}
+  else if(d.type==='gen.failed'){log('生成失败 '+d.rid+'：'+(d.text||d.code));}
+  else log(d.type||'event');});
+ es.onerror=()=>{el('evtState').textContent='重连中';};}
+el('backBtn').onclick=()=>{if(history.length>1)history.back();else el('sub').textContent='已在风格库';};
+el('pinBtn').onclick=pin;
+el('sortBtn').onclick=()=>{byScore=!byScore;el('sortBtn').textContent=byScore?'按评分':'按名称';renderGrid();};
+el('probeBtn').onclick=probe;
+el('aiFetchBtn').onclick=aiFetch;
+el('viewClose').onclick=()=>el('viewModal').classList.remove('on');
+el('viewModal').onclick=e=>{if(e.target===el('viewModal'))el('viewModal').classList.remove('on');};
+el('onlineBtn').onclick=online;
+el('importBtn').onclick=doImport;
+el('clearBtn').onclick=async()=>{const d=await api('lora/api/select?clear=1');sel=d.ids||[];scales=d.scales||{};renderSel();renderGrid();instr();};
+el('goBtn').onclick=()=>{location.href='/dsh-go/fork/generate'+(T?'?token='+encodeURIComponent(T):'');};
+el('copyBtn').onclick=async()=>{const t=el('instr').textContent;try{await navigator.clipboard.writeText(t);log('指令已复制');}catch(_){log('复制不可用，请长按下面的文本手动复制');}};
+el('q').oninput=()=>{shown=90;renderGrid();};
+load().then(events);
+</script></body></html>

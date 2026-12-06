@@ -143,22 +143,42 @@ jobs:
           fi
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
 
-      # docs/release.md: build.gradle.kts reads app/android/key.properties and
-      # falls back to the debug key when absent. Generate a real release key so
-      # the APK installs and verifies with a non-debug certificate.
-      - name: Materialize a job-local signing key
+      # docs/release.md: build.gradle.kts reads app/android/key.properties.
+      # In-app update (覆盖安装) 要求与本机同一个签名证书；固定 keystore 才真能
+      # 在 App 里直接更新。仓库配了 RELEASE_KEYSTORE_B64 就用它，否则现场生成，
+      # 并在 release 说明与 SIGNING-SHA256.txt 里如实标注「本次为现场密钥」。
+      - name: Materialize the release signing key
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           store="$RUNNER_TEMP/yuanbao-release.jks"
+          out=app/build/app/outputs/flutter-apk
+          mkdir -p "$out"
           umask 077
-          keytool -genkeypair -v -storetype JKS \
-            -keystore "$store" -storepass yuanbao-fork -keypass yuanbao-fork \
-            -alias yuanbao -keyalg RSA -keysize 2048 -validity 10950 \
-            -dname "CN=Yuanbao Fork, OU=DSH Go, O=Community, C=CN" >/dev/null 2>&1
-          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-            "$store" yuanbao-fork yuanbao yuanbao-fork > app/android/key.properties
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$store"
+            sp="${RELEASE_STORE_PASSWORD:-yuanbao-fork}"
+            ka="${RELEASE_KEY_ALIAS:-yuanbao}"
+            kp="${RELEASE_KEY_PASSWORD:-$sp}"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$store" "$sp" "$ka" "$kp" > app/android/key.properties
+            echo "fixed" > "$RUNNER_TEMP/SIGNING-MODE.txt"
+            echo "Using the repository's fixed release keystore (in-app update can overwrite)."
+          else
+            keytool -genkeypair -v -storetype JKS \
+              -keystore "$store" -storepass yuanbao-fork -keypass yuanbao-fork \
+              -alias yuanbao -keyalg RSA -keysize 2048 -validity 10950 \
+              -dname "CN=Yuanbao Fork, OU=DSH Go, O=Community, C=CN" >/dev/null 2>&1
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$store" yuanbao-fork yuanbao yuanbao-fork > app/android/key.properties
+            echo "job-local" > "$RUNNER_TEMP/SIGNING-MODE.txt"
+            echo "No fixed keystore secret: job-local key, in-app overwrite will need a manual uninstall."
+          fi
           umask 022
-          echo "Signing key materialized at $store"
 
       # runtime/build-runtime.sh downloads Ubuntu Base + Node + DSH and patches
       # the engine; release builds refuse to start without its output.
@@ -200,9 +220,15 @@ jobs:
           sha256sum "$apk" | tee "$out/SHA256SUMS"
           ls -lh "$apk"
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1 || true)"
+          # 这个文件后面既要上传 artifact、也要附到 release，且 if-no-files-found: error，
+          # 所以必须无条件生成；apksigner 缺失时如实写原因，绝不留下不存在的文件名。
           if [ -n "$apksigner" ]; then
-            "$apksigner" verify --verbose --print-certs "$apk" | head -24 || true
+            "$apksigner" verify --verbose --print-certs "$apk" > "$out/SIGNING-SHA256.txt" 2>&1 || true
+            grep -i "SHA-256 digest" "$out/SIGNING-SHA256.txt" | head -2 || true
+          else
+            echo "apksigner not found on this runner; public cert fingerprint unavailable" > "$out/SIGNING-SHA256.txt"
           fi
+          test -s "$out/SIGNING-SHA256.txt" || echo "signature fingerprint unavailable" > "$out/SIGNING-SHA256.txt"
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -211,6 +237,7 @@ jobs:
           path: |
             app/build/app/outputs/flutter-apk/dsh-go-yuanbao-arm64.apk
             app/build/app/outputs/flutter-apk/SHA256SUMS
+            app/build/app/outputs/flutter-apk/SIGNING-SHA256.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -221,27 +248,40 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          tag="${TAG:-v1.6.1-fork-${GITHUB_RUN_NUMBER}}"
+          # 官方 AppVersion 把 "-fork-N" 当预发布，排在已安装的 1.6.1 前面，
+          # 检查更新会永远显示「已是最新」。改成 v1.6.1+<递增 build>，
+          # 与 pubspec 的 versionName 一致，比较器才会判为真正的新版本。
+          build=$(( 12051432 + ${GITHUB_RUN_NUMBER:-1} ))
+          tag="${TAG:-v1.6.1+${build}}"
           out=app/build/app/outputs/flutter-apk
-          notes=$(cat <<'EOF'
+          mode=$(cat "$RUNNER_TEMP/SIGNING-MODE.txt" 2>/dev/null || echo "unknown")
+          if [ "$mode" = "fixed" ]; then
+            signing="Signed with the repository's fixed release keystore: in-app update can overwrite the installed build."
+          else
+            signing="Signed with a job-local key (no fixed keystore secret). Overwriting an older build requires uninstalling it first; the system installer will reject a different signature."
+          fi
+          notes=$(cat <<EOF
           **DSH Go — Yuanbao fork, arm64-v8a (Android 8+).**
 
-          Built by `.github/workflows/fork-release.yml` on a GitHub-hosted runner:
+          Built by \`.github/workflows/fork-release.yml\` on a GitHub-hosted runner:
           official Flutter UI untouched, four native plugins appended, provider
-          brand marks in the channel rows. Signed with a job-local release key.
+          brand marks in the channel rows.
+
+          $signing
 
           - UI, launcher icon, startup / search / loading animations: upstream, unchanged.
-          - Provider brand marks (option B) are the ONLY visible difference.
-          - Built with `--no-companion` (the licensed companion pack is not in the open repo) and `--no-star`.
-          - Engine runtime built by `runtime/build-runtime.sh arm64-v8a`.
+          - Built with \`--no-companion\` (the licensed companion pack is not in the open repo) and \`--no-star\`.
+          - Engine runtime built by \`runtime/build-runtime.sh arm64-v8a\`.
+          - Tag uses \`v1.6.1+<build>\` so the official version comparator treats it as newer.
           - Not verified on a physical device.
 
-          `SHA256SUMS` is attached next to the APK.
+          \`SHA256SUMS\` and \`SIGNING-SHA256.txt\` (public cert fingerprint) are attached next to the APK.
           EOF
           )
           gh release create "$tag" \
             "$out/dsh-go-yuanbao-arm64.apk" \
             "$out/SHA256SUMS" \
+            "$out/SIGNING-SHA256.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --title "DSH Go Yuanbao fork · $tag" \
             --notes "$notes"

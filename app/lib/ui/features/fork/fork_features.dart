@@ -17,6 +17,8 @@ import '../feature_catalog.dart' show FeatureItem, FeatureSection;
 import 'cloud_memory_page.dart';
 import 'continuous_output_page.dart';
 import 'fork_update_page.dart';
+import 'generate_page.dart';
+import 'lora_library_page.dart';
 import 'space3d_endpoint.dart';
 import 'space3d_page.dart';
 import 'space3d_works_page.dart';
@@ -127,9 +129,25 @@ final forkSections = <FeatureSection>[
     FeatureItem.localized(
       id: 'fork-update',
       title: (L10n _) => _t('二创版本更新'),
-      summary: (L10n _) => _t('官方更新按钮原样，检查源指向二创仓库'),
+      summary: (L10n _) => _t('官方同款界面 · 探索最新版本 · App 内下载安装'),
       icon: AppIcons.download,
       native: (id) => const ForkUpdatePage(),
+    ),
+  ]),
+  FeatureSection('图像与风格', [
+    FeatureItem.localized(
+      id: 'fork-lora-library',
+      title: (L10n _) => _t('风格库'),
+      summary: (L10n _) => _t('大量免费风格 · 下载后真识别 · 多选挂载'),
+      icon: AppIcons.color,
+      native: (id) => const LoraLibraryPage(),
+    ),
+    FeatureItem.localized(
+      id: 'fork-generate-image',
+      title: (L10n _) => _t('生成图片'),
+      summary: (L10n _) => _t('指示词 + 选中风格 · 实时状态 · 软件内直接预览'),
+      icon: AppIcons.generateImage,
+      native: (id) => const GenerateImagePage(),
     ),
   ]),
   FeatureSection('扩展与归位', [

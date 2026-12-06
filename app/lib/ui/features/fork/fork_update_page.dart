@@ -236,9 +236,11 @@ class ForkUpdatePage extends ConsumerWidget {
           ListPageRow(
             icon: AppIcons.settings,
             title: '覆盖安装要求同一签名',
-            subtitle: r.fixedSigning
+            // 这块 ListPageCard 在 `if (probe.value case final r?)` 之外，不能引用 r。
+            // 用 probe.value 直接取，未探索到时如实显示「现场密钥」口径。
+            subtitle: (probe.value?.fixedSigning ?? false)
                 ? '这个版本及之后都是固定签名：官方「检查更新」里可直接覆盖安装，不用卸载'
-                : '这个版本是现场密钥：与旧包证书不同，安装前必须先卸载旧包；下一次固定签名版起就不用了',
+                : '探索到固定签名版后才可覆盖；现场密钥与旧包证书不同，安装前需先卸载旧包',
           ),
           ListPageRow(
             icon: AppIcons.code,

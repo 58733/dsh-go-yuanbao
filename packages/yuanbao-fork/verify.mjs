@@ -1299,5 +1299,19 @@ check(mobN.length === 3 && mobN[2] === '0',
   '手机端修复真闭环：布局 / 按钮接线 / 配置落盘 / 手机导入 / 防穿越 / 固定签名',
   mobN.length === 3 ? `${mobN[1]} PASS / ${mobN[2]} FAIL` : '冒烟未返回结果');
 
+// ---- Dart 编译门：条件模式变量不得跑到作用域外（历史 5 次挂在步骤 13） ----
+const updDart = read(join(ROOT, 'app/lib/ui/features/fork/fork_update_page.dart'));
+const caseIdx = updDart.indexOf('if (probe.value case final r?)');
+const cardIdx = updDart.indexOf("ListPageCard(title: '在 App 内更新下载'");
+check(caseIdx >= 0 && cardIdx > caseIdx, '更新页仍保留官方同款的 release 探索结构');
+// r 在 `if (probe.value case final r?)` 块内合法（r.name / r.updateable），
+// 只检查「在 App 内更新下载」那张卡片之后没有再用 r，才是真实的作用域越界。
+check(!/subtitle:\s*r\./.test(updDart.slice(cardIdx)) && updDart.includes('probe.value?.fixedSigning'),
+  '「在 App 内更新下载」卡片改用 probe.value，不引用条件块外的 r',
+  '避免 compileFlutterBuildArm64Release 报 getter r isn\'t defined');
+const worksDart = read(join(ROOT, 'app/lib/ui/features/fork/space3d_works_page.dart'));
+check(!/WidgetRef/.test(worksDart.replace(/\/\/[^\n]*/g, '')),
+  'riverpod 3.x 的 Ref / WidgetRef 类型不再混用（历史 5 次失败根因）');
+
 console.log(`\n=== 全量最终：${pass} PASS / ${fail} FAIL ===`);
 process.exit(fail ? 1 : 0);
